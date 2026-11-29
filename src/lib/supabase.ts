@@ -261,21 +261,27 @@ export async function verifyAccountOtp(params: {
     return { user: null, error: "Enter both your email and verification code." };
   }
 
-  const { data, error } = await supabase.auth.verifyOtp({
-    email: cleanEmail,
-    token: cleanToken,
-    type: "signup",
-  });
+  // Try "email" type first (used when Supabase sends OTP emails directly),
+  // then fall back to "signup" type (used for email confirmation flows).
+  for (const type of ["email", "signup"] as const) {
+    const { data, error } = await supabase.auth.verifyOtp({
+      email: cleanEmail,
+      token: cleanToken,
+      type,
+    });
 
-  if (error) {
-    return { user: null, error: error.message };
+    if (!error && data.user) {
+      cachedUserId = data.user.id;
+      return { user: toAccountUser(data.user), error: null };
+    }
   }
 
-  if (data.user) {
-    cachedUserId = data.user.id;
-  }
-
-  return { user: toAccountUser(data.user), error: null };
+  // If both fail, return a helpful error
+  return {
+    user: null,
+    error:
+      "Invalid or expired code. Try resending the verification email, or click the confirmation link in your inbox.",
+  };
 }
 
 export async function resendVerificationOtp(email: string): Promise<{ error: string | null }> {
@@ -288,6 +294,27 @@ export async function resendVerificationOtp(email: string): Promise<{ error: str
     type: "signup",
     email: cleanEmail,
     options: { emailRedirectTo: redirectTo },
+  });
+  return { error: error ? error.message : null };
+}
+
+/**
+ * Sends a "magic link" (OTP link) to the user's email.
+ * This is a fallback when standard signup OTP emails aren't arriving.
+ * Clicking the link in the email will auto-verify and sign the user in.
+ */
+export async function sendMagicLink(email: string): Promise<{ error: string | null }> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail.includes("@")) {
+    return { error: "Enter a valid email address." };
+  }
+  const redirectTo = typeof window !== "undefined" ? `${window.location.origin}/verify` : undefined;
+  const { error } = await supabase.auth.signInWithOtp({
+    email: cleanEmail,
+    options: {
+      emailRedirectTo: redirectTo,
+      shouldCreateUser: false, // Only send to existing (registered) users
+    },
   });
   return { error: error ? error.message : null };
 }
