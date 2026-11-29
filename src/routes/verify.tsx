@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { CheckCircle2, MailCheck, RefreshCw, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
-import { getAccountUser, resendVerificationOtp, verifyAccountOtp } from "@/lib/supabase";
+import { getAccountUser, resendVerificationOtp, supabase, toAccountUser, verifyAccountOtp } from "@/lib/supabase";
 import { resyncCloud } from "@/lib/sync";
 import { useGoalStore } from "@/lib/store";
 import { Button } from "@/components/ui/button";
@@ -31,17 +31,23 @@ function VerifyPage() {
 
   useEffect(() => {
     let active = true;
-    void getAccountUser().then((user) => {
-      if (!active || !user) return;
-      if (user.emailVerified) {
-        setVerified(true);
-        setName(user.username);
-        setProfile({ userId: user.id });
-        void resyncCloud();
-      }
+    const markVerified = (u: { id: string; username: string; emailVerified: boolean } | null) => {
+      if (!active || !u || !u.emailVerified) return;
+      setVerified(true);
+      setName(u.username);
+      setProfile({ userId: u.id });
+      void resyncCloud();
+    };
+
+    void getAccountUser().then(markVerified);
+
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      markVerified(toAccountUser(session?.user));
     });
+
     return () => {
       active = false;
+      sub.subscription.unsubscribe();
     };
   }, [setName, setProfile]);
 
