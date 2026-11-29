@@ -11,6 +11,7 @@ import {
   supabase,
   TABLES,
   getClientId,
+  ensureAuthSession,
 } from "./supabase";
 import type { Goal, Board } from "./types";
 
@@ -59,7 +60,7 @@ export async function initCloudSync(): Promise<void> {
   initialized = true;
 
   try {
-    const clientId = getClientId();
+    const { userId, clientId } = await ensureAuthSession();
 
     // 1. Initial pull from Supabase
     const [cloudGoals, cloudBoards, cloudProfile] = await Promise.all([
@@ -89,11 +90,18 @@ export async function initCloudSync(): Promise<void> {
       await syncBoardsBatch(state.boards);
     }
 
-    // Sync profile
+    // Sync profile safely
     if (cloudProfile && cloudProfile.name) {
-      useGoalStore.setState({ profile: cloudProfile });
+      useGoalStore.setState((s) => ({
+        profile: {
+          ...s.profile,
+          name: cloudProfile.name,
+          aiProvider: cloudProfile.aiProvider || s.profile.aiProvider,
+          userId,
+        },
+      }));
     } else if (state.profile.name) {
-      await syncProfileToCloud(state.profile);
+      await syncProfileToCloud({ ...state.profile, userId });
     }
 
     // 2. Setup Real-time Subscription for multi-device sync scoped to clientId
@@ -166,10 +174,9 @@ export async function initCloudSync(): Promise<void> {
             await deleteBoardFromCloud(db.id);
           }
 
-          // Sync profile
+          // Sync profile: only sync public fields, NEVER leak client API keys
           if (
             curr.profile.name !== prev.profile.name ||
-            curr.profile.aiApiKey !== prev.profile.aiApiKey ||
             curr.profile.aiProvider !== prev.profile.aiProvider
           ) {
             await syncProfileToCloud(curr.profile);

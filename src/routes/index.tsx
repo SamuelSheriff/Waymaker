@@ -214,7 +214,7 @@ function Home() {
           </div>
         </div>
         <Button asChild size="sm" variant="outline" className="gap-1 text-xs">
-          <Link to="/board" search={{}}>
+          <Link to="/board" search={{ goal: undefined }}>
             <span>Open Board</span>
             <ChevronRight className="size-3.5" />
           </Link>

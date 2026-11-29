@@ -31,6 +31,7 @@ export interface Reminder {
 
 export interface Goal {
   id: string;
+  userId?: string;
   title: string;
   why: string;
   kind: GoalKind;
@@ -90,6 +91,7 @@ export interface BoardConnection {
 
 export interface Board {
   id: string;
+  userId?: string;
   title: string;
   goalId: string | null;
   strokes: Stroke[];
@@ -115,6 +117,7 @@ export interface GoalDraft {
 
 export interface Profile {
   name: string;
+  userId?: string;
   aiApiKey?: string;
   aiProvider?: "offline" | "gemini" | "openai" | "groq";
 }

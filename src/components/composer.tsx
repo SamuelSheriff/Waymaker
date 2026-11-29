@@ -7,6 +7,7 @@ import { GOAL_CATEGORIES, KIND_META, WEEKDAYS } from "@/lib/types";
 import { defaultDraft, newReminder, useGoalStore, type GoalDraft } from "@/lib/store";
 import { ensureNotifyPermission, sendNotification } from "@/lib/reminders";
 import { generateIntelligentPlan } from "@/lib/intelligence";
+import { getLocalAIKey, setLocalAIKey } from "@/lib/supabase";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -645,19 +646,21 @@ export function SettingsSheet({
   useEffect(() => {
     if (open) {
       setLocalName(profile.name);
-      setApiKey(profile.aiApiKey || "");
+      setApiKey(getLocalAIKey() || profile.aiApiKey || "");
       setProvider(profile.aiProvider || "offline");
     }
   }, [open, profile]);
 
   function save() {
+    const cleanKey = apiKey.trim();
     setName(localName);
+    setLocalAIKey(cleanKey);
     setProfile({
-      aiApiKey: apiKey.trim() || undefined,
+      aiApiKey: cleanKey || undefined,
       aiProvider: provider,
     });
     onOpenChange(false);
-    toast("Settings saved");
+    toast("Settings saved (AI keys isolated locally)");
   }
 
   function downloadBackup() {
