@@ -9,24 +9,30 @@ import {
   Download,
   Eraser,
   Flag,
+  Hand,
   Heart,
   Highlighter,
   Lightbulb,
+  LocateFixed,
   Maximize2,
   MousePointer2,
   Move,
   PenLine,
   Plus,
   RefreshCw,
+  RotateCcw,
   Sparkles,
   Square,
   Star,
   StickyNote,
   Target,
+  Timer,
   Trash2,
   Undo2,
   X,
   Zap,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import type {
   Board,
@@ -63,6 +69,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer";
+import { FocusTimer } from "@/components/focus-timer";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -184,13 +191,21 @@ function drawStroke(ctx: CanvasRenderingContext2D, stroke: Stroke) {
   ctx.restore();
 }
 
-function paintAll(canvas: HTMLCanvasElement, strokes: Stroke[], live: Stroke | null) {
+function paintAll(
+  canvas: HTMLCanvasElement,
+  strokes: Stroke[],
+  live: Stroke | null,
+  pan: { x: number; y: number },
+  zoom: number,
+) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   ctx.save();
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  // Affine transformation matrix for viewport pan & zoom
+  ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, pan.x * dpr, pan.y * dpr);
   for (const s of strokes) drawStroke(ctx, s);
   if (live) drawStroke(ctx, live);
   ctx.restore();
@@ -213,8 +228,19 @@ export function Whiteboard({ board }: { board: Board }) {
   const clearBoard = useGoalStore((s) => s.clearBoard);
   const populateBoardWithPlan = useGoalStore((s) => s.populateBoardWithPlan);
 
-  // Interaction mode: "select" (move/connect shapes) or "draw" (handwrite)
-  const [boardMode, setBoardMode] = useState<"select" | "draw">("select");
+  // Viewport Matrix (Affine Transform)
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [zoom, setZoom] = useState<number>(1);
+  const [isSpacePressed, setIsSpacePressed] = useState<boolean>(false);
+  const isPanningRef = useRef(false);
+  const panStartRef = useRef({ x: 0, y: 0 });
+
+  // Focus Timer state
+  const [focusTimerOpen, setFocusTimerOpen] = useState(false);
+  const [focusTimerTitle, setFocusTimerTitle] = useState("Board Deep Focus");
+
+  // Interaction mode: "select" (move/connect shapes), "draw" (handwrite), or "pan" (drag canvas)
+  const [boardMode, setBoardMode] = useState<"select" | "draw" | "pan">("select");
   const [drawTool, setDrawTool] = useState<DrawTool>("pen");
   const [penColor, setPenColor] = useState<string>(PEN_COLORS[0].value);
   const [activeTone, setActiveTone] = useState<StickyTone>("paper");
@@ -228,11 +254,24 @@ export function Whiteboard({ board }: { board: Board }) {
   const [confirmClear, setConfirmClear] = useState(false);
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [aiPrompt, setAiPrompt] = useState("");
-  const [scratchpadOpen, setScratchpadOpen] = useState(false);
 
   const strokes = board.strokes;
   const stickies = board.stickies;
   const connections = board.connections || [];
+
+  // Coordinate Conversion: Screen to Infinite Canvas World
+  const screenToWorld = useCallback(
+    (screenX: number, screenY: number) => {
+      const wrap = wrapRef.current;
+      if (!wrap) return { x: screenX, y: screenY };
+      const r = wrap.getBoundingClientRect();
+      return {
+        x: (screenX - r.left - pan.x) / zoom,
+        y: (screenY - r.top - pan.y) / zoom,
+      };
+    },
+    [pan.x, pan.y, zoom],
+  );
 
   // Canvas scaling with HiDPI support
   const resize = useCallback(() => {
@@ -246,8 +285,8 @@ export function Whiteboard({ board }: { board: Board }) {
     canvas.height = Math.max(1, Math.floor(h * dpr));
     canvas.style.width = `${w}px`;
     canvas.style.height = `${h}px`;
-    paintAll(canvas, strokes, liveRef.current);
-  }, [strokes]);
+    paintAll(canvas, strokes, liveRef.current, pan, zoom);
+  }, [strokes, pan, zoom]);
 
   useEffect(() => {
     resize();
@@ -261,22 +300,161 @@ export function Whiteboard({ board }: { board: Board }) {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    paintAll(canvas, strokes, live);
-  }, [strokes, live, board.id]);
+    paintAll(canvas, strokes, live, pan, zoom);
+  }, [strokes, live, pan, zoom, board.id]);
 
-  // Pointer drawing for handwriting layer
-  function localPoint(e: PointerEvent) {
-    const canvas = canvasRef.current;
-    if (!canvas) return { x: 0, y: 0 };
-    const r = canvas.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
-  }
+  // Spacebar pan mode detection
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+        return;
+      }
+      if (e.code === "Space" && !e.repeat) {
+        e.preventDefault();
+        setIsSpacePressed(true);
+      }
+    };
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.code === "Space") {
+        setIsSpacePressed(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keyup", handleKeyUp);
+    };
+  }, []);
 
+  // Trackpad pinch-to-zoom & two-finger/wheel pan listener
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = wrap.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      const mouseY = e.clientY - rect.top;
+
+      if (e.ctrlKey || e.metaKey) {
+        // Pinch-zoom on trackpad or Ctrl+Wheel
+        const zoomDelta = -e.deltaY * 0.005;
+        setZoom((prevZoom) => {
+          const nextZoom = clamp(prevZoom * (1 + zoomDelta), 0.25, 3.0);
+          setPan((prevPan) => {
+            const worldX = (mouseX - prevPan.x) / prevZoom;
+            const worldY = (mouseY - prevPan.y) / prevZoom;
+            return {
+              x: mouseX - worldX * nextZoom,
+              y: mouseY - worldY * nextZoom,
+            };
+          });
+          return nextZoom;
+        });
+      } else {
+        // Normal wheel / two-finger trackpad pan
+        setPan((prev) => ({
+          x: prev.x - e.deltaX,
+          y: prev.y - e.deltaY,
+        }));
+      }
+    };
+
+    wrap.addEventListener("wheel", handleWheel, { passive: false });
+    return () => wrap.removeEventListener("wheel", handleWheel);
+  }, []);
+
+  // Mobile Touch Gestures: 2-finger Pinch-to-Zoom & Pan
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+
+    let initialDist = 0;
+    let initialZoom = 1;
+    let initialPan = { x: 0, y: 0 };
+    let initialMidpoint = { x: 0, y: 0 };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        initialDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+        initialZoom = zoom;
+        initialPan = { ...pan };
+        initialMidpoint = {
+          x: (t1.clientX + t2.clientX) / 2,
+          y: (t1.clientY + t2.clientY) / 2,
+        };
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && initialDist > 0) {
+        e.preventDefault();
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        const currentDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+        const currentMidpoint = {
+          x: (t1.clientX + t2.clientX) / 2,
+          y: (t1.clientY + t2.clientY) / 2,
+        };
+
+        const scaleChange = currentDist / initialDist;
+        const nextZoom = clamp(initialZoom * scaleChange, 0.25, 3.0);
+
+        const rect = wrap.getBoundingClientRect();
+        const mouseX = initialMidpoint.x - rect.left;
+        const mouseY = initialMidpoint.y - rect.top;
+
+        const worldX = (mouseX - initialPan.x) / initialZoom;
+        const worldY = (mouseY - initialPan.y) / initialZoom;
+
+        const deltaX = currentMidpoint.x - initialMidpoint.x;
+        const deltaY = currentMidpoint.y - initialMidpoint.y;
+
+        setZoom(nextZoom);
+        setPan({
+          x: mouseX - worldX * nextZoom + deltaX,
+          y: mouseY - worldY * nextZoom + deltaY,
+        });
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        initialDist = 0;
+      }
+    };
+
+    wrap.addEventListener("touchstart", onTouchStart, { passive: false });
+    wrap.addEventListener("touchmove", onTouchMove, { passive: false });
+    wrap.addEventListener("touchend", onTouchEnd);
+    return () => {
+      wrap.removeEventListener("touchstart", onTouchStart);
+      wrap.removeEventListener("touchmove", onTouchMove);
+      wrap.removeEventListener("touchend", onTouchEnd);
+    };
+  }, [pan, zoom]);
+
+  // Pointer drawing & canvas panning
   function onPointerDown(e: PointerEvent<HTMLCanvasElement>) {
+    // Check if initiating Pan drag (spacebar, middle click, or pan mode)
+    if (isSpacePressed || e.button === 1 || boardMode === "pan") {
+      e.preventDefault();
+      isPanningRef.current = true;
+      panStartRef.current = { x: e.clientX - pan.x, y: e.clientY - pan.y };
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      return;
+    }
+
     if (boardMode !== "draw") return;
     drawing.current = true;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    const p = localPoint(e);
+    const p = screenToWorld(e.clientX, e.clientY);
     const stroke: Stroke = {
       id: nid(),
       tool: drawTool,
@@ -289,11 +467,19 @@ export function Whiteboard({ board }: { board: Board }) {
   }
 
   function onPointerMove(e: PointerEvent<HTMLCanvasElement>) {
+    if (isPanningRef.current) {
+      setPan({
+        x: e.clientX - panStartRef.current.x,
+        y: e.clientY - panStartRef.current.y,
+      });
+      return;
+    }
+
     if (!drawing.current || !liveRef.current || boardMode !== "draw") return;
-    const p = localPoint(e);
+    const p = screenToWorld(e.clientX, e.clientY);
     const pts = liveRef.current.points;
     const last = pts[pts.length - 1];
-    if (last && dist(last, p) < 1.6 && liveRef.current.tool !== "line") return;
+    if (last && dist(last, p) < 1.6 / zoom && liveRef.current.tool !== "line") return;
     const next =
       liveRef.current.tool === "line"
         ? { ...liveRef.current, points: [pts[0], p] }
@@ -302,7 +488,12 @@ export function Whiteboard({ board }: { board: Board }) {
     setLive(next);
   }
 
-  function onPointerUp() {
+  function onPointerUp(e: PointerEvent<HTMLCanvasElement>) {
+    if (isPanningRef.current) {
+      isPanningRef.current = false;
+      return;
+    }
+
     if (!drawing.current) return;
     drawing.current = false;
     const stroke = liveRef.current;
@@ -316,17 +507,93 @@ export function Whiteboard({ board }: { board: Board }) {
     setBoardStrokes(board.id, strokes.slice(0, -1));
   }
 
-  // Add new Shape / Card
+  // Zoom HUD Actions
+  const zoomIn = () => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const centerX = wrap.clientWidth / 2;
+    const centerY = wrap.clientHeight / 2;
+    const newZoom = clamp(zoom * 1.25, 0.25, 3.0);
+    const worldX = (centerX - pan.x) / zoom;
+    const worldY = (centerY - pan.y) / zoom;
+    setPan({
+      x: centerX - worldX * newZoom,
+      y: centerY - worldY * newZoom,
+    });
+    setZoom(newZoom);
+  };
+
+  const zoomOut = () => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const centerX = wrap.clientWidth / 2;
+    const centerY = wrap.clientHeight / 2;
+    const newZoom = clamp(zoom / 1.25, 0.25, 3.0);
+    const worldX = (centerX - pan.x) / zoom;
+    const worldY = (centerY - pan.y) / zoom;
+    setPan({
+      x: centerX - worldX * newZoom,
+      y: centerY - worldY * newZoom,
+    });
+    setZoom(newZoom);
+  };
+
+  const resetViewport = () => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    toast("View reset to 100%");
+  };
+
+  // Center on existing cards or reset
+  const centerView = () => {
+    const wrap = wrapRef.current;
+    if (!wrap || stickies.length === 0) {
+      resetViewport();
+      return;
+    }
+    // Calculate bounding box of all stickies
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+
+    stickies.forEach((s) => {
+      minX = Math.min(minX, s.x);
+      minY = Math.min(minY, s.y);
+      maxX = Math.max(maxX, s.x + s.w);
+      maxY = Math.max(maxY, s.y + s.h);
+    });
+
+    const contentWidth = maxX - minX || 300;
+    const contentHeight = maxY - minY || 300;
+    const availableWidth = wrap.clientWidth * 0.8;
+    const availableHeight = wrap.clientHeight * 0.8;
+
+    const fitZoom = clamp(Math.min(availableWidth / contentWidth, availableHeight / contentHeight), 0.4, 1.5);
+    const centerWorldX = (minX + maxX) / 2;
+    const centerWorldY = (minY + maxY) / 2;
+
+    setZoom(fitZoom);
+    setPan({
+      x: wrap.clientWidth / 2 - centerWorldX * fitZoom,
+      y: wrap.clientHeight / 2 - centerWorldY * fitZoom,
+    });
+    toast("Centered on content");
+  };
+
+  // Add new Shape / Card placed in the current viewport center
   function spawnShape(kind: BoardNodeKind = "card", symbol?: BoardSymbol) {
     const wrap = wrapRef.current;
     const w = kind === "circle" ? 120 : kind === "diamond" ? 140 : kind === "pill" ? 180 : 180;
     const h = kind === "circle" ? 120 : kind === "diamond" ? 140 : kind === "pill" ? 64 : 100;
-    const scrollX = (wrap?.clientWidth ?? 400) / 2 - w / 2;
-    const scrollY = (wrap?.clientHeight ?? 400) / 2 - h / 2;
+
+    const centerScreenX = (wrap?.clientWidth ?? 400) / 2;
+    const centerScreenY = (wrap?.clientHeight ?? 400) / 2;
+    const worldCenter = screenToWorld(centerScreenX, centerScreenY);
 
     const id = addSticky(board.id, {
-      x: clamp(scrollX + (Math.random() * 40 - 20), 20, (wrap?.clientWidth ?? 500) - w - 20),
-      y: clamp(scrollY + (Math.random() * 40 - 20), 20, (wrap?.clientHeight ?? 500) - h - 20),
+      x: Math.round(worldCenter.x - w / 2 + (Math.random() * 40 - 20)),
+      y: Math.round(worldCenter.y - h / 2 + (Math.random() * 40 - 20)),
       w,
       h,
       text: kind === "symbol" ? (symbol || "Key Mark") : "",
@@ -358,6 +625,13 @@ export function Whiteboard({ board }: { board: Board }) {
     }
   }
 
+  // Open Focus Timer for a node
+  function handleOpenFocusTimer(title: string) {
+    setFocusTimerTitle(title);
+    setFocusTimerOpen(true);
+    toast(`Pomodoro Focus Timer primed for: ${title}`);
+  }
+
   // AI Intelligent Plan Generation for Board
   function applyAiPlan() {
     if (!aiPrompt.trim()) return;
@@ -387,6 +661,7 @@ export function Whiteboard({ board }: { board: Board }) {
     populateBoardWithPlan(board.id, generatedStickies, generatedConnections);
     setAiModalOpen(false);
     setAiPrompt("");
+    centerView();
     toast("Intelligent visual plan mapped onto board!");
   }
 
@@ -403,9 +678,9 @@ export function Whiteboard({ board }: { board: Board }) {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-col relative select-none">
       {/* Top Banner Toolbar */}
-      <div className="flex shrink-0 items-center justify-between border-b border-border bg-card/60 px-3 py-1.5 backdrop-blur-xs">
+      <div className="flex shrink-0 items-center justify-between border-b border-border bg-card/75 px-3 py-1.5 backdrop-blur-md z-30">
         <div className="flex items-center gap-1.5">
           {/* Mode Switcher */}
           <div className="flex rounded-md border border-border bg-background p-0.5">
@@ -423,7 +698,7 @@ export function Whiteboard({ board }: { board: Board }) {
               )}
             >
               <MousePointer2 className="size-3.5" />
-              <span>Plan & Shapes</span>
+              <span>Plan</span>
             </button>
             <button
               type="button"
@@ -436,7 +711,21 @@ export function Whiteboard({ board }: { board: Board }) {
               )}
             >
               <PenLine className="size-3.5" />
-              <span>Handwrite & Draw</span>
+              <span>Handwrite</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setBoardMode("pan")}
+              className={cn(
+                "flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs font-medium transition-colors",
+                boardMode === "pan"
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+              title="Pan canvas (or hold Spacebar + drag)"
+            >
+              <Hand className="size-3.5" />
+              <span className="hidden sm:inline">Pan</span>
             </button>
           </div>
 
@@ -456,6 +745,19 @@ export function Whiteboard({ board }: { board: Board }) {
 
         {/* Right Action Buttons */}
         <div className="flex items-center gap-1.5">
+          {/* Focus Timer Trigger Button */}
+          <Button
+            type="button"
+            size="sm"
+            variant={focusTimerOpen ? "default" : "outline"}
+            className={cn("h-7 gap-1.5 text-xs", focusTimerOpen ? "bg-emerald-600 hover:bg-emerald-500 text-white" : "")}
+            onClick={() => setFocusTimerOpen(!focusTimerOpen)}
+            title="Toggle Deep Focus Timer (Pomodoro)"
+          >
+            <Timer className="size-3.5 text-emerald-400" />
+            <span className="hidden md:inline">Focus Timer</span>
+          </Button>
+
           <Button
             type="button"
             size="sm"
@@ -464,7 +766,7 @@ export function Whiteboard({ board }: { board: Board }) {
             onClick={() => setAiModalOpen(true)}
           >
             <Sparkles className="size-3 text-sage" />
-            <span className="hidden sm:inline">Smart Brainstorm</span>
+            <span className="hidden sm:inline">Brainstorm</span>
           </Button>
 
           <Button
@@ -492,136 +794,215 @@ export function Whiteboard({ board }: { board: Board }) {
       {/* Main Board Canvas & Shape Layer */}
       <div
         ref={wrapRef}
-        className="relative min-h-0 flex-1 overflow-hidden bg-ink touch-none select-none"
+        className={cn(
+          "relative min-h-0 flex-1 overflow-hidden bg-ink touch-none select-none",
+          isSpacePressed || boardMode === "pan" ? "cursor-grab active:cursor-grabbing" : "",
+        )}
         style={{
           backgroundImage:
-            "radial-gradient(circle at 1px 1px, color-mix(in oklab, var(--color-foreground) 8%, transparent) 1px, transparent 0)",
-          backgroundSize: "22px 22px",
+            "radial-gradient(circle at 1px 1px, color-mix(in oklab, var(--color-foreground) 9%, transparent) 1.2px, transparent 0)",
+          backgroundPosition: `${pan.x}px ${pan.y}px`,
+          backgroundSize: `${Math.max(12, Math.round(24 * zoom))}px ${Math.max(12, Math.round(24 * zoom))}px`,
         }}
       >
-        {/* SVG Connectors Layer */}
-        <svg className="pointer-events-none absolute inset-0 size-full z-5">
-          <defs>
-            <marker
-              id="arrowhead"
-              markerWidth="8"
-              markerHeight="6"
-              refX="7"
-              refY="3"
-              orient="auto"
-            >
-              <polygon points="0 0, 8 3, 0 6" fill="var(--color-muted-foreground)" />
-            </marker>
-            <marker
-              id="arrowhead-active"
-              markerWidth="8"
-              markerHeight="6"
-              refX="7"
-              refY="3"
-              orient="auto"
-            >
-              <polygon points="0 0, 8 3, 0 6" fill="var(--color-primary)" />
-            </marker>
-          </defs>
-          {connections.map((c) => {
-            const from = stickies.find((s) => s.id === c.fromId);
-            const to = stickies.find((s) => s.id === c.toId);
-            if (!from || !to) return null;
+        {/* Floating Focus Timer Widget (Draggable / Dockable HUD) */}
+        {focusTimerOpen && (
+          <div className="absolute top-3 right-3 z-40 max-w-xs animate-in fade-in zoom-in-95 duration-200">
+            <FocusTimer
+              initialTitle={focusTimerTitle}
+              onClose={() => setFocusTimerOpen(false)}
+            />
+          </div>
+        )}
 
-            const x1 = from.x + from.w / 2;
-            const y1 = from.y + from.h / 2;
-            const x2 = to.x + to.w / 2;
-            const y2 = to.y + to.h / 2;
+        {/* Floating Canvas Viewport HUD (Zoom & Center Controls) */}
+        <div className="absolute bottom-3 right-3 z-30 flex items-center gap-1 bg-card/85 backdrop-blur-md border border-border/80 rounded-xl p-1 shadow-lg text-xs">
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            className="size-7"
+            onClick={zoomOut}
+            title="Zoom Out"
+          >
+            <ZoomOut className="size-3.5" />
+          </Button>
 
-            // Calculate bezier control curvature
-            const dx = x2 - x1;
-            const dy = y2 - y1;
-            const cx1 = x1 + dx * 0.4;
-            const cy1 = y1;
-            const cx2 = x1 + dx * 0.6;
-            const cy2 = y2;
-            const midX = (x1 + x2) / 2;
-            const midY = (y1 + y2) / 2;
+          <button
+            type="button"
+            onClick={resetViewport}
+            className="px-2 py-1 font-mono font-medium text-xs text-foreground hover:bg-secondary/60 rounded-md transition"
+            title="Click to reset to 100%"
+          >
+            {Math.round(zoom * 100)}%
+          </button>
 
-            return (
-              <g key={c.id} className="group pointer-events-auto cursor-pointer">
-                <path
-                  d={`M ${x1} ${y1} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${x2} ${y2}`}
-                  fill="none"
-                  stroke="var(--color-muted-foreground)"
-                  strokeWidth="2"
-                  strokeDasharray={c.style === "dashed" ? "5 4" : undefined}
-                  markerEnd="url(#arrowhead)"
-                  className="transition-all hover:stroke-primary hover:stroke-[3px]"
-                />
-                {c.label && (
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            className="size-7"
+            onClick={zoomIn}
+            title="Zoom In"
+          >
+            <ZoomIn className="size-3.5" />
+          </Button>
+
+          <div className="h-4 w-px bg-border mx-0.5" />
+
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            className="size-7"
+            onClick={centerView}
+            title="Fit content / Center view"
+          >
+            <LocateFixed className="size-3.5 text-sage" />
+          </Button>
+        </div>
+
+        {/* Transformed Infinite World Layer: SVG Connectors + Interactive Nodes */}
+        <div
+          className="absolute inset-0 pointer-events-none origin-top-left"
+          style={{
+            transform: `translate3d(${pan.x}px, ${pan.y}px, 0px) scale(${zoom})`,
+            transformOrigin: "0 0",
+            width: "100%",
+            height: "100%",
+          }}
+        >
+          {/* SVG Connectors Layer */}
+          <svg className="pointer-events-none absolute inset-0 size-full overflow-visible z-5">
+            <defs>
+              <marker
+                id="arrowhead"
+                markerWidth="8"
+                markerHeight="6"
+                refX="7"
+                refY="3"
+                orient="auto"
+              >
+                <polygon points="0 0, 8 3, 0 6" fill="var(--color-muted-foreground)" />
+              </marker>
+              <marker
+                id="arrowhead-active"
+                markerWidth="8"
+                markerHeight="6"
+                refX="7"
+                refY="3"
+                orient="auto"
+              >
+                <polygon points="0 0, 8 3, 0 6" fill="var(--color-primary)" />
+              </marker>
+            </defs>
+            {connections.map((c) => {
+              const from = stickies.find((s) => s.id === c.fromId);
+              const to = stickies.find((s) => s.id === c.toId);
+              if (!from || !to) return null;
+
+              const x1 = from.x + from.w / 2;
+              const y1 = from.y + from.h / 2;
+              const x2 = to.x + to.w / 2;
+              const y2 = to.y + to.h / 2;
+
+              // Calculate bezier control curvature
+              const dx = x2 - x1;
+              const dy = y2 - y1;
+              const cx1 = x1 + dx * 0.4;
+              const cy1 = y1;
+              const cx2 = x1 + dx * 0.6;
+              const cy2 = y2;
+              const midX = (x1 + x2) / 2;
+              const midY = (y1 + y2) / 2;
+
+              return (
+                <g key={c.id} className="group pointer-events-auto cursor-pointer">
+                  <path
+                    d={`M ${x1} ${y1} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${x2} ${y2}`}
+                    fill="none"
+                    stroke="var(--color-muted-foreground)"
+                    strokeWidth="2"
+                    strokeDasharray={c.style === "dashed" ? "5 4" : undefined}
+                    markerEnd="url(#arrowhead)"
+                    className="transition-all hover:stroke-primary hover:stroke-[3px]"
+                  />
+                  {c.label && (
+                    <text
+                      x={midX}
+                      y={midY - 6}
+                      fill="var(--color-foreground)"
+                      fontSize="11"
+                      textAnchor="middle"
+                      className="font-medium bg-card px-1"
+                    >
+                      {c.label}
+                    </text>
+                  )}
+                  {/* Delete connector hover badge */}
+                  <circle
+                    cx={midX}
+                    cy={midY}
+                    r="9"
+                    className="fill-background stroke-border opacity-0 group-hover:opacity-100 transition-opacity"
+                    onClick={() => removeConnection(board.id, c.id)}
+                  />
                   <text
                     x={midX}
-                    y={midY - 6}
-                    fill="var(--color-foreground)"
-                    fontSize="11"
+                    y={midY + 3.5}
+                    fontSize="10"
                     textAnchor="middle"
-                    className="font-medium bg-card px-1"
+                    fill="var(--color-destructive)"
+                    className="opacity-0 group-hover:opacity-100 transition-opacity font-bold"
+                    onClick={() => removeConnection(board.id, c.id)}
                   >
-                    {c.label}
+                    ×
                   </text>
-                )}
-                {/* Delete connector hover badge */}
-                <circle
-                  cx={midX}
-                  cy={midY}
-                  r="9"
-                  className="fill-background stroke-border opacity-0 group-hover:opacity-100 transition-opacity"
-                  onClick={() => removeConnection(board.id, c.id)}
-                />
-                <text
-                  x={midX}
-                  y={midY + 3.5}
-                  fontSize="10"
-                  textAnchor="middle"
-                  fill="var(--color-destructive)"
-                  className="opacity-0 group-hover:opacity-100 transition-opacity font-bold"
-                  onClick={() => removeConnection(board.id, c.id)}
-                >
-                  ×
-                </text>
-              </g>
-            );
-          })}
-        </svg>
+                </g>
+              );
+            })}
+          </svg>
+
+          {/* Draggable Planning Shapes and Cards */}
+          {stickies.map((s) => (
+            <InteractiveNode
+              key={s.id}
+              node={s}
+              zoom={zoom}
+              pan={pan}
+              isSelected={selectedNodeId === s.id}
+              isConnecting={connectingFromId === s.id}
+              boundsRef={wrapRef}
+              onSelect={() => setSelectedNodeId(s.id)}
+              onConnect={() => handleNodeConnectClick(s.id)}
+              onFocusTimer={handleOpenFocusTimer}
+              onChange={(patch) => updateSticky(board.id, s.id, patch)}
+              onRemove={() => removeSticky(board.id, s.id)}
+            />
+          ))}
+        </div>
 
         {/* Handwriting Canvas Layer */}
         <canvas
           ref={canvasRef}
           className={cn(
             "absolute inset-0 size-full z-10",
-            boardMode === "draw" ? "cursor-crosshair pointer-events-auto" : "pointer-events-none",
+            boardMode === "draw"
+              ? "cursor-crosshair pointer-events-auto"
+              : isSpacePressed || boardMode === "pan"
+                ? "cursor-grab active:cursor-grabbing pointer-events-auto"
+                : "pointer-events-none",
           )}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
         />
-
-        {/* Draggable Planning Shapes and Cards */}
-        {stickies.map((s) => (
-          <InteractiveNode
-            key={s.id}
-            node={s}
-            isSelected={selectedNodeId === s.id}
-            isConnecting={connectingFromId === s.id}
-            boundsRef={wrapRef}
-            onSelect={() => setSelectedNodeId(s.id)}
-            onConnect={() => handleNodeConnectClick(s.id)}
-            onChange={(patch) => updateSticky(board.id, s.id, patch)}
-            onRemove={() => removeSticky(board.id, s.id)}
-          />
-        ))}
       </div>
 
       {/* Bottom Toolbars & Palettes */}
-      <div className="flex shrink-0 items-center justify-between border-t border-border bg-card px-3 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
-        {boardMode === "select" ? (
+      <div className="flex shrink-0 items-center justify-between border-t border-border bg-card px-3 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] z-20">
+        {boardMode === "select" || boardMode === "pan" ? (
           /* Shapes & Parts Spawning Toolbar */
           <div className="flex flex-1 items-center gap-1.5 overflow-x-auto">
             <span className="text-xs font-medium text-muted-foreground mr-1">Add:</span>
@@ -780,20 +1161,26 @@ export function Whiteboard({ board }: { board: Board }) {
 // Draggable Interactive Node / Shape
 function InteractiveNode({
   node,
+  zoom,
+  pan,
   isSelected,
   isConnecting,
   boundsRef,
   onSelect,
   onConnect,
+  onFocusTimer,
   onChange,
   onRemove,
 }: {
   node: Sticky;
+  zoom: number;
+  pan: { x: number; y: number };
   isSelected: boolean;
   isConnecting: boolean;
   boundsRef: { current: HTMLDivElement | null };
   onSelect: () => void;
   onConnect: () => void;
+  onFocusTimer: (title: string) => void;
   onChange: (patch: Partial<Sticky>) => void;
   onRemove: () => void;
 }) {
@@ -806,33 +1193,39 @@ function InteractiveNode({
     pos.current = { x: node.x, y: node.y };
   }, [node.x, node.y]);
 
-  function clampToBoard(x: number, y: number) {
-    const wrap = boundsRef.current;
-    const el = elRef.current;
-    const w = el?.offsetWidth ?? node.w;
-    const h = el?.offsetHeight ?? node.h;
-    const maxX = Math.max(0, (wrap?.clientWidth ?? 400) - w);
-    const maxY = Math.max(0, (wrap?.clientHeight ?? 400) - h);
-    return { x: clamp(x, 0, maxX), y: clamp(y, 0, maxY) };
-  }
-
   function onPointerDown(e: PointerEvent<HTMLDivElement>) {
-    if ((e.target as HTMLElement).tagName === "TEXTAREA" || (e.target as HTMLElement).tagName === "BUTTON") {
+    if (
+      (e.target as HTMLElement).tagName === "TEXTAREA" ||
+      (e.target as HTMLElement).tagName === "BUTTON" ||
+      (e.target as HTMLElement).closest("button")
+    ) {
       return;
     }
     onSelect();
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture(e.pointerId);
-    drag.current = { dx: e.clientX - pos.current.x, dy: e.clientY - pos.current.y };
+
+    const wrap = boundsRef.current;
+    if (!wrap) return;
+    const rect = wrap.getBoundingClientRect();
+    const worldMouseX = (e.clientX - rect.left - pan.x) / zoom;
+    const worldMouseY = (e.clientY - rect.top - pan.y) / zoom;
+    drag.current = { dx: worldMouseX - pos.current.x, dy: worldMouseY - pos.current.y };
   }
 
   function onPointerMove(e: PointerEvent<HTMLDivElement>) {
-    if (!drag.current) return;
-    const next = clampToBoard(e.clientX - drag.current.dx, e.clientY - drag.current.dy);
-    pos.current = next;
+    if (!drag.current || !boundsRef.current) return;
+    const rect = boundsRef.current.getBoundingClientRect();
+    const worldMouseX = (e.clientX - rect.left - pan.x) / zoom;
+    const worldMouseY = (e.clientY - rect.top - pan.y) / zoom;
+
+    const nextX = Math.round(worldMouseX - drag.current.dx);
+    const nextY = Math.round(worldMouseY - drag.current.dy);
+
+    pos.current = { x: nextX, y: nextY };
     if (elRef.current) {
-      elRef.current.style.left = `${next.x}px`;
-      elRef.current.style.top = `${next.y}px`;
+      elRef.current.style.left = `${nextX}px`;
+      elRef.current.style.top = `${nextY}px`;
     }
   }
 
@@ -850,7 +1243,7 @@ function InteractiveNode({
     <div
       ref={elRef}
       className={cn(
-        "absolute z-20 flex flex-col p-2.5 shadow-md transition-shadow cursor-grab active:cursor-grabbing",
+        "absolute z-20 flex flex-col p-2.5 shadow-md transition-shadow cursor-grab active:cursor-grabbing pointer-events-auto",
         tone.card,
         kind === "circle" ? "rounded-full items-center justify-center text-center aspect-square" : "",
         kind === "diamond" ? "rotate-45 aspect-square items-center justify-center" : "",
@@ -893,6 +1286,19 @@ function InteractiveNode({
           </div>
 
           <div className="flex items-center gap-1">
+            {/* Focus Timer Button */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onFocusTimer(node.text || `${kind} step`);
+              }}
+              title="Start Focus Session on this step"
+              className="rounded-full p-1 hover:bg-emerald-500/20 hover:text-emerald-400 transition-colors"
+            >
+              <Timer className="size-3" />
+            </button>
+
             {/* Join / Connect Anchor Button */}
             <button
               type="button"
