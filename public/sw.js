@@ -1,7 +1,6 @@
 // Service Worker for Waymark
-const CACHE_NAME = "waymark-v2";
+const CACHE_NAME = "waymark-v4";
 const STATIC_ASSETS = [
-  "/",
   "/favicon.svg",
   "/icon-192.png",
   "/icon-512.png",
@@ -43,11 +42,12 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
 
-  // Skip Vite HMR / internal files in development
+  // Skip Vite HMR / internal files in development and API routes
   if (
     url.pathname.startsWith("/@vite") ||
     url.pathname.startsWith("/@fs") ||
     url.pathname.startsWith("/@id") ||
+    url.pathname.startsWith("/api/") ||
     url.pathname.includes("node_modules")
   ) {
     return;
@@ -56,12 +56,27 @@ self.addEventListener("fetch", (event) => {
   // HTML navigation requests: network first, fall back to cached shell
   if (request.mode === "navigate") {
     event.respondWith(
-      fetch(request).catch(() => {
-        return caches.match("/").then((cached) => {
-          return cached || caches.match(request);
-        });
-      }),
+      fetch(request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const copy = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put("/", copy));
+          }
+          return networkResponse;
+        })
+        .catch(() => {
+          return caches.match(request).then((cached) => cached || caches.match("/"));
+        }),
     );
+    return;
+  }
+
+  // Only cache-first for content-hashed /assets/ or known static icons; network-first otherwise
+  const isImmutableAsset =
+    url.pathname.startsWith("/assets/") || STATIC_ASSETS.includes(url.pathname);
+
+  if (!isImmutableAsset) {
+    event.respondWith(fetch(request).catch(() => caches.match(request)));
     return;
   }
 
