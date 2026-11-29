@@ -15,6 +15,7 @@ const NAV = [
   { to: "/goals", label: "Marks", icon: Flag, exact: false },
   { to: "/board", label: "Board", icon: PenLine, exact: false },
   { to: "/insights", label: "Pulse", icon: ChartNoAxesColumn, exact: false },
+  { to: "/account", label: "Account", icon: UserRound, exact: false },
 ] as const;
 
 const NEW_MARK_EVENT = "waymark:new";

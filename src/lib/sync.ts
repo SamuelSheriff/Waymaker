@@ -55,6 +55,11 @@ function mergeBoards(local: Board[], cloud: Board[]): Board[] {
   return Array.from(map.values());
 }
 
+export async function resyncCloud(): Promise<void> {
+  initialized = false;
+  await initCloudSync();
+}
+
 export async function initCloudSync(): Promise<void> {
   if (initialized || typeof window === "undefined") return;
   initialized = true;

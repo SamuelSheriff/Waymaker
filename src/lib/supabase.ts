@@ -8,6 +8,45 @@ export const SUPABASE_ANON_KEY =
 
 const CLIENT_ID_KEY = "waymark_client_uuid";
 const LOCAL_AI_KEY = "waymark_local_ai_api_key";
+const USERNAME_EMAIL_MAP_KEY = "waymark_username_email_map";
+
+export interface AccountUser {
+  id: string;
+  email: string;
+  username: string;
+  emailVerified: boolean;
+  isAnonymous: boolean;
+}
+
+function loadUsernameMap(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = localStorage.getItem(USERNAME_EMAIL_MAP_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function rememberUsernameEmail(username: string, email: string): void {
+  if (typeof window === "undefined") return;
+  const cleanUser = username.trim().toLowerCase();
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanUser || !cleanEmail) return;
+  try {
+    const map = loadUsernameMap();
+    map[cleanUser] = cleanEmail;
+    localStorage.setItem(USERNAME_EMAIL_MAP_KEY, JSON.stringify(map));
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+export function resolveEmailForUsername(username: string): string | null {
+  const clean = username.trim().toLowerCase();
+  if (!clean) return null;
+  return loadUsernameMap()[clean] ?? null;
+}
 
 export function getClientId(): string {
   if (typeof window === "undefined") return "default_client";
@@ -85,6 +124,185 @@ export async function ensureAuthSession(): Promise<{ userId: string; clientId: s
 
   cachedUserId = clientId;
   return { userId: clientId, clientId };
+}
+
+function toAccountUser(user: {
+  id: string;
+  email?: string | null;
+  email_confirmed_at?: string | null;
+  confirmed_at?: string | null;
+  is_anonymous?: boolean;
+  user_metadata?: Record<string, unknown>;
+} | null | undefined): AccountUser | null {
+  if (!user || user.is_anonymous || !user.email) return null;
+  const metaUsername =
+    typeof user.user_metadata?.username === "string" ? user.user_metadata.username : "";
+  return {
+    id: user.id,
+    email: user.email,
+    username: metaUsername || user.email.split("@")[0] || "Waymaker",
+    emailVerified: Boolean(user.email_confirmed_at || user.confirmed_at),
+    isAnonymous: false,
+  };
+}
+
+export async function getAccountUser(): Promise<AccountUser | null> {
+  if (typeof window === "undefined") return null;
+  try {
+    const { data } = await supabase.auth.getSession();
+    return toAccountUser(data?.session?.user);
+  } catch {
+    return null;
+  }
+}
+
+export async function signUpWithAccount(params: {
+  username: string;
+  email: string;
+  password: string;
+}): Promise<{ user: AccountUser | null; needsVerification: boolean; error: string | null }> {
+  const cleanUsername = params.username.trim();
+  const cleanEmail = params.email.trim().toLowerCase();
+  if (!cleanUsername || cleanUsername.length < 2) {
+    return { user: null, needsVerification: false, error: "Username must be at least 2 characters." };
+  }
+  if (!cleanEmail.includes("@")) {
+    return { user: null, needsVerification: false, error: "Enter a valid email address." };
+  }
+  if (params.password.length < 6) {
+    return { user: null, needsVerification: false, error: "Password must be at least 6 characters." };
+  }
+
+  rememberUsernameEmail(cleanUsername, cleanEmail);
+  const redirectTo = typeof window !== "undefined" ? `${window.location.origin}/verify` : undefined;
+
+  const { data, error } = await supabase.auth.signUp({
+    email: cleanEmail,
+    password: params.password,
+    options: {
+      data: { username: cleanUsername, display_name: cleanUsername },
+      emailRedirectTo: redirectTo,
+    },
+  });
+
+  if (error) {
+    return { user: null, needsVerification: false, error: error.message };
+  }
+
+  if (data.user) {
+    cachedUserId = data.user.id;
+  }
+
+  const accountUser = toAccountUser(data.user);
+  const needsVerification = !data.session;
+  return { user: accountUser, needsVerification, error: null };
+}
+
+export async function signInWithUsernameOrEmail(params: {
+  identifier: string;
+  password: string;
+}): Promise<{
+  user: AccountUser | null;
+  error: string | null;
+  needsVerification?: boolean;
+  email?: string;
+}> {
+  const raw = params.identifier.trim();
+  if (!raw) {
+    return { user: null, error: "Enter your username or email." };
+  }
+
+  let resolvedEmail = raw;
+  if (!raw.includes("@")) {
+    const mapped = resolveEmailForUsername(raw);
+    if (!mapped) {
+      return {
+        user: null,
+        error: "Username not found on this device. Sign in with your email address once to link it here.",
+      };
+    }
+    resolvedEmail = mapped;
+  }
+
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: resolvedEmail.toLowerCase(),
+    password: params.password,
+  });
+
+  if (error) {
+    const needsVerification = error.message.toLowerCase().includes("email not confirmed");
+    return {
+      user: null,
+      error: error.message,
+      needsVerification,
+      email: resolvedEmail.toLowerCase(),
+    };
+  }
+
+  if (data.user) {
+    cachedUserId = data.user.id;
+    const metaUsername =
+      typeof data.user.user_metadata?.username === "string" ? data.user.user_metadata.username : "";
+    if (metaUsername && data.user.email) {
+      rememberUsernameEmail(metaUsername, data.user.email);
+    }
+  }
+
+  return { user: toAccountUser(data.user), error: null };
+}
+
+export async function verifyAccountOtp(params: {
+  email: string;
+  token: string;
+}): Promise<{ user: AccountUser | null; error: string | null }> {
+  const cleanEmail = params.email.trim().toLowerCase();
+  const cleanToken = params.token.trim();
+  if (!cleanEmail || !cleanToken) {
+    return { user: null, error: "Enter both your email and verification code." };
+  }
+
+  const { data, error } = await supabase.auth.verifyOtp({
+    email: cleanEmail,
+    token: cleanToken,
+    type: "signup",
+  });
+
+  if (error) {
+    return { user: null, error: error.message };
+  }
+
+  if (data.user) {
+    cachedUserId = data.user.id;
+  }
+
+  return { user: toAccountUser(data.user), error: null };
+}
+
+export async function resendVerificationOtp(email: string): Promise<{ error: string | null }> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail.includes("@")) {
+    return { error: "Enter a valid email address." };
+  }
+  const redirectTo = typeof window !== "undefined" ? `${window.location.origin}/verify` : undefined;
+  const { error } = await supabase.auth.resend({
+    type: "signup",
+    email: cleanEmail,
+    options: { emailRedirectTo: redirectTo },
+  });
+  return { error: error ? error.message : null };
+}
+
+export async function updateAccountPassword(newPassword: string): Promise<{ error: string | null }> {
+  if (newPassword.length < 6) {
+    return { error: "Password must be at least 6 characters." };
+  }
+  const { error } = await supabase.auth.updateUser({ password: newPassword });
+  return { error: error ? error.message : null };
+}
+
+export async function signOutAccount(): Promise<void> {
+  cachedUserId = null;
+  await supabase.auth.signOut();
 }
 
 // Isolated table names to prevent collision with other apps in the same Supabase project

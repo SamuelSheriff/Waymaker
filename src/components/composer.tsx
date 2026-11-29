@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { KeyRound, Sparkles } from "lucide-react";
 import type { Goal, GoalKind, Reminder } from "@/lib/types";
@@ -750,6 +750,33 @@ export function SettingsSheet({
             <DrawerDescription>Waymaker local profile, cloud sync, and AI engine.</DrawerDescription>
           </DrawerHeader>
           <DrawerBody className="flex flex-col gap-4 max-h-[75vh] overflow-y-auto">
+            {/* Account & Sync */}
+            <div className="rounded-lg border border-border bg-secondary/30 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  <KeyRound className="size-3.5 text-sage" />
+                  <span>Account &amp; Sign In</span>
+                </div>
+                <Button asChild size="sm" variant="ghost" className="h-6 px-2 text-xs">
+                  <Link to="/account" onClick={() => onOpenChange(false)}>
+                    Manage
+                  </Link>
+                </Button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <Button asChild size="sm" variant="outline" className="text-xs">
+                  <Link to="/login" onClick={() => onOpenChange(false)}>
+                    Sign in
+                  </Link>
+                </Button>
+                <Button asChild size="sm" variant="secondary" className="text-xs">
+                  <Link to="/register" onClick={() => onOpenChange(false)}>
+                    Register
+                  </Link>
+                </Button>
+              </div>
+            </div>
+
             {/* User Name */}
             <div className="grid gap-1.5">
               <Label htmlFor="you-name">Your Name</Label>
