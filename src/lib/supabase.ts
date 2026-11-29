@@ -126,7 +126,7 @@ export async function ensureAuthSession(): Promise<{ userId: string; clientId: s
   return { userId: clientId, clientId };
 }
 
-function toAccountUser(user: {
+export function toAccountUser(user: {
   id: string;
   email?: string | null;
   email_confirmed_at?: string | null;

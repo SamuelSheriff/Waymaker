@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { ChartNoAxesColumn, Flag, House, PenLine, Plus, UserRound } from "lucide-react";
+import { ArrowLeft, ChartNoAxesColumn, Flag, House, PenLine, Plus, UserRound } from "lucide-react";
 import { Toaster } from "sonner";
 import { useGoalStore } from "@/lib/store";
 import { tickReminders } from "@/lib/reminders";
 import { registerServiceWorker } from "@/lib/pwa";
 import { initCloudSync } from "@/lib/sync";
+import { useAccountSession } from "@/lib/use-account";
+import { WelcomePage } from "@/components/welcome-page";
 import { GoalComposer, SettingsSheet } from "@/components/composer";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -20,11 +22,15 @@ const NAV = [
 
 const NEW_MARK_EVENT = "waymark:new";
 
+const PUBLIC_AUTH_PATHS = new Set(["/login", "/register", "/verify"]);
+
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const { user, checking } = useAccountSession();
   const [composer, setComposer] = useState(false);
   const [settings, setSettings] = useState(false);
   const isBoard = pathname.startsWith("/board");
+  const isPublicAuthRoute = PUBLIC_AUTH_PATHS.has(pathname);
 
   useLayoutEffect(() => {
     let cancelled = false;
@@ -57,13 +63,19 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     registerServiceWorker();
-    void initCloudSync();
   }, []);
 
   useEffect(() => {
+    if (user) {
+      void initCloudSync();
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) return;
     const t = window.setInterval(tickReminders, 30_000);
     return () => window.clearInterval(t);
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     const onNew = () => setComposer(true);
@@ -71,20 +83,66 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(NEW_MARK_EVENT, onNew);
   }, []);
 
+  const toaster = (
+    <Toaster
+      theme="dark"
+      position="top-center"
+      toastOptions={{
+        className: "font-sans",
+        style: {
+          background: "var(--color-popover)",
+          color: "var(--color-popover-foreground)",
+          border: "1px solid var(--color-border)",
+        },
+      }}
+    />
+  );
+
+  if (checking) {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center bg-background text-foreground">
+        {toaster}
+        <p className="font-display text-2xl italic tracking-tight">Waymark</p>
+        <p className="mt-2 text-xs text-muted-foreground">Loading your workspace...</p>
+      </div>
+    );
+  }
+
+  if (!user) {
+    if (isPublicAuthRoute) {
+      return (
+        <div className="min-h-dvh bg-background text-foreground">
+          {toaster}
+          <header className="border-b border-border/70 bg-background/80 backdrop-blur-md">
+            <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3.5 sm:px-6">
+              <Link
+                to="/"
+                className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground"
+              >
+                <ArrowLeft className="size-3.5" />
+                <span>Back to Waymark</span>
+              </Link>
+              <Link to="/" className="font-display text-lg font-medium tracking-tight italic">
+                Waymark
+              </Link>
+            </div>
+          </header>
+          <main className="px-4 pb-12 pt-4">{children}</main>
+        </div>
+      );
+    }
+
+    return (
+      <>
+        {toaster}
+        <WelcomePage />
+      </>
+    );
+  }
+
   return (
     <div className="min-h-dvh bg-background text-foreground">
-      <Toaster
-        theme="dark"
-        position="top-center"
-        toastOptions={{
-          className: "font-sans",
-          style: {
-            background: "var(--color-popover)",
-            color: "var(--color-popover-foreground)",
-            border: "1px solid var(--color-border)",
-          },
-        }}
-      />
+      {toaster}
       <div className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col md:max-w-none md:flex-row">
         <aside className="hidden md:flex md:w-56 md:shrink-0 md:flex-col md:border-r md:border-border md:pt-[max(1.5rem,env(safe-area-inset-top))]">
           <div className="px-5 pb-6">

@@ -1,5 +1,5 @@
 // Service Worker for Waymark
-const CACHE_NAME = "waymark-v4";
+const CACHE_NAME = "waymark-v5";
 const STATIC_ASSETS = [
   "/favicon.svg",
   "/icon-192.png",
