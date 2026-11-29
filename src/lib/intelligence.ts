@@ -10,7 +10,7 @@ import type {
   StickyTone,
 } from "./types";
 import { nid } from "./utils";
-import { differenceInDays, parseISO, subDays } from "date-fns";
+import { addDays, differenceInDays, format, parseISO, subDays } from "date-fns";
 import { habitStreak } from "./stats";
 
 export interface AIPlanSuggestion {
@@ -37,13 +37,37 @@ export interface AIPlanSuggestion {
   boardConnections: Array<{ fromIdx: number; toIdx: number; label?: string }>;
 }
 
+export interface ProjectedCompletion {
+  goalId?: string;
+  goalTitle: string;
+  kind?: GoalKind;
+  estimatedDate: string;
+  onTrack: boolean;
+  paceLabel?: string;
+  confidence?: "high" | "medium" | "low";
+  daysRemaining?: number | null;
+}
+
 export interface MomentumInsight {
   score: number; // 0 - 100
   momentumXp: number; // Behavioral Momentum XP
   level: "Thriving" | "Steady" | "Building" | "Rekindling";
   summary: string;
   recommendations: string[];
-  projectedCompletions: Array<{ goalTitle: string; estimatedDate: string; onTrack: boolean }>;
+  projectedCompletions: ProjectedCompletion[];
+}
+
+export interface WeeklyReview {
+  thisWeekLogs: number;
+  lastWeekLogs: number;
+  deltaPct: number | null;
+  activeDaysThisWeek: number;
+  dailyMask: boolean[]; // 7 booleans from 6 days ago -> today
+  shieldsUsedThisWeek: number;
+  topCategory: string | null;
+  wins: string[];
+  focusNextWeek: string[];
+  reflectionPrompt: string;
 }
 
 /**
@@ -304,23 +328,131 @@ export function calculateMomentum(goals: Goal[]): MomentumInsight {
     recommendations.push("Your rhythm is consistent. Protect your quiet morning hours for highest leverage focus.");
   }
 
-  const projectedCompletions = active.map((g) => {
-    if (g.kind === "purchase") {
-      const remaining = Math.max(0, g.target - g.current);
-      const weeklyAvg = g.checkIns.length > 0 ? (g.current / Math.max(1, g.checkIns.length)) * 2 : 20;
-      const weeksLeft = Math.ceil(remaining / Math.max(1, weeklyAvg));
-      const estDate = new Date();
-      estDate.setDate(estDate.getDate() + weeksLeft * 7);
+  const projectedCompletions: ProjectedCompletion[] = active.map((g) => {
+    const remaining = Math.max(0, g.target - g.current);
+    const created = parseISO(g.createdAt);
+    const ageDays = Number.isNaN(created.getTime()) ? 14 : Math.max(1, differenceInDays(now, created) + 1);
+    const windowDays = Math.min(30, ageDays);
+    const windowStart = subDays(now, windowDays);
+    const recentLogs = g.checkIns.filter((c) => {
+      const d = parseISO(c.at);
+      return !Number.isNaN(d.getTime()) && d >= windowStart;
+    });
+    const deadlineDate = g.deadline ? parseISO(g.deadline) : null;
+    const validDeadline = deadlineDate && !Number.isNaN(deadlineDate.getTime()) ? deadlineDate : null;
+
+    if (remaining <= 0) {
       return {
+        goalId: g.id,
         goalTitle: g.title,
-        estimatedDate: estDate.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }),
-        onTrack: weeksLeft <= 12,
+        kind: g.kind,
+        estimatedDate: "Ready to complete",
+        onTrack: true,
+        paceLabel: "Target reached",
+        confidence: "high",
+        daysRemaining: 0,
       };
     }
+
+    if (g.kind === "purchase") {
+      const recentSum = recentLogs.reduce((acc, c) => acc + Math.max(0, c.amount), 0);
+      const dailyRate =
+        recentSum > 0
+          ? recentSum / Math.max(1, windowDays)
+          : g.current > 0
+            ? g.current / Math.max(7, ageDays)
+            : 0;
+      if (dailyRate <= 0) {
+        return {
+          goalId: g.id,
+          goalTitle: g.title,
+          kind: g.kind,
+          estimatedDate: validDeadline ? format(validDeadline, "MMM d, yyyy") : "Needs first log",
+          onTrack: false,
+          paceLabel: "No pace yet",
+          confidence: "low",
+          daysRemaining: null,
+        };
+      }
+      const daysLeft = Math.min(3650, Math.ceil(remaining / dailyRate));
+      const estDate = addDays(now, daysLeft);
+      const weeklyRate = Math.round(dailyRate * 7);
+      const onTrack = validDeadline ? estDate <= validDeadline : daysLeft <= 180;
+      return {
+        goalId: g.id,
+        goalTitle: g.title,
+        kind: g.kind,
+        estimatedDate: format(estDate, "MMM d, yyyy"),
+        onTrack,
+        paceLabel: `+${weeklyRate.toLocaleString()} ${g.unit}/wk`,
+        confidence: recentLogs.length >= 3 ? "high" : recentLogs.length >= 1 ? "medium" : "low",
+        daysRemaining: daysLeft,
+      };
+    }
+
+    if (g.kind === "project") {
+      const stepsDone = g.milestones.length > 0 ? g.milestones.filter((m) => m.done).length : g.current;
+      const totalSteps = g.milestones.length > 0 ? g.milestones.length : g.target;
+      const stepsLeft = Math.max(0, totalSteps - stepsDone);
+      const stepsPerDay = stepsDone > 0 ? stepsDone / Math.max(3, ageDays) : 0;
+
+      if (stepsPerDay <= 0) {
+        return {
+          goalId: g.id,
+          goalTitle: g.title,
+          kind: g.kind,
+          estimatedDate: validDeadline ? format(validDeadline, "MMM d, yyyy") : "Awaiting step 1",
+          onTrack: !validDeadline || differenceInDays(validDeadline, now) > 7,
+          paceLabel: `${stepsLeft} ${stepsLeft === 1 ? "step" : "steps"} left`,
+          confidence: "low",
+          daysRemaining: null,
+        };
+      }
+
+      const daysLeft = Math.min(730, Math.ceil(stepsLeft / stepsPerDay));
+      const estDate = addDays(now, daysLeft);
+      const onTrack = validDeadline ? estDate <= validDeadline : daysLeft <= 90;
+      return {
+        goalId: g.id,
+        goalTitle: g.title,
+        kind: g.kind,
+        estimatedDate: format(estDate, "MMM d, yyyy"),
+        onTrack,
+        paceLabel: `${(stepsPerDay * 7).toFixed(1)} steps/wk`,
+        confidence: stepsDone >= 2 ? "high" : "medium",
+        daysRemaining: daysLeft,
+      };
+    }
+
+    // Habit trajectory
+    const recentCount = recentLogs.length;
+    const weeklyTarget = g.frequencyPerWeek ?? 7;
+    const actualPerWeek = recentCount > 0 ? (recentCount / Math.max(1, Math.min(14, ageDays))) * 7 : 0;
+    if (g.target > 1 && actualPerWeek > 0) {
+      const daysLeft = Math.min(1095, Math.ceil((remaining / actualPerWeek) * 7));
+      const estDate = addDays(now, daysLeft);
+      const onTrack = validDeadline ? estDate <= validDeadline : actualPerWeek >= weeklyTarget * 0.7;
+      return {
+        goalId: g.id,
+        goalTitle: g.title,
+        kind: g.kind,
+        estimatedDate: format(estDate, "MMM d, yyyy"),
+        onTrack,
+        paceLabel: `${actualPerWeek.toFixed(1)}/${weeklyTarget} per wk`,
+        confidence: recentCount >= 4 ? "high" : "medium",
+        daysRemaining: daysLeft,
+      };
+    }
+
     return {
+      goalId: g.id,
       goalTitle: g.title,
-      estimatedDate: g.deadline ? new Date(g.deadline).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "Open horizon",
-      onTrack: true,
+      kind: g.kind,
+      estimatedDate: validDeadline ? format(validDeadline, "MMM d, yyyy") : "Ongoing ritual",
+      onTrack: actualPerWeek >= weeklyTarget * 0.6 || habitStreak(g) > 0,
+      paceLabel: `${habitStreak(g)}d streak`,
+      confidence: recentCount >= 3 ? "medium" : "low",
+      daysRemaining: validDeadline ? differenceInDays(validDeadline, now) : null,
     };
   });
 
@@ -430,5 +562,138 @@ export function populateGoalBoard(goal: Goal): {
   }
 
   return { stickies, connections };
+}
+
+/**
+ * Computes a behavioral Weekly Review summary across the past 7 days vs prior 7 days.
+ */
+export function generateWeeklyReview(goals: Goal[]): WeeklyReview {
+  const now = new Date();
+  const todayStr = format(now, "yyyy-MM-dd");
+  const weekKeys: string[] = [];
+  const prevWeekKeys = new Set<string>();
+
+  for (let i = 6; i >= 0; i--) {
+    weekKeys.push(format(subDays(now, i), "yyyy-MM-dd"));
+  }
+  for (let i = 13; i >= 7; i--) {
+    prevWeekKeys.add(format(subDays(now, i), "yyyy-MM-dd"));
+  }
+
+  const weekKeySet = new Set(weekKeys);
+  const activeDaySet = new Set<string>();
+  let thisWeekLogs = 0;
+  let lastWeekLogs = 0;
+  let shieldsUsedThisWeek = 0;
+  const categoryHits = new Map<string, number>();
+
+  for (const g of goals) {
+    const cat = g.category || "General";
+    for (const c of g.checkIns) {
+      const parsed = parseISO(c.at);
+      const dayKey = Number.isNaN(parsed.getTime()) ? c.at.slice(0, 10) : format(parsed, "yyyy-MM-dd");
+      if (weekKeySet.has(dayKey)) {
+        thisWeekLogs += 1;
+        activeDaySet.add(dayKey);
+        categoryHits.set(cat, (categoryHits.get(cat) ?? 0) + 1);
+      } else if (prevWeekKeys.has(dayKey)) {
+        lastWeekLogs += 1;
+      }
+    }
+    for (const sDate of g.shieldUsedDates ?? []) {
+      if (weekKeySet.has(sDate)) {
+        shieldsUsedThisWeek += 1;
+      }
+    }
+  }
+
+  const dailyMask = weekKeys.map((k) => activeDaySet.has(k));
+  const activeDaysThisWeek = dailyMask.filter(Boolean).length;
+  const deltaPct =
+    lastWeekLogs > 0 ? Math.round(((thisWeekLogs - lastWeekLogs) / lastWeekLogs) * 100) : null;
+
+  let topCategory: string | null = null;
+  let topCategoryCount = 0;
+  for (const [cat, count] of categoryHits.entries()) {
+    if (count > topCategoryCount) {
+      topCategory = cat;
+      topCategoryCount = count;
+    }
+  }
+
+  const wins: string[] = [];
+  if (activeDaysThisWeek >= 5) {
+    wins.push(`Showed up on ${activeDaysThisWeek} of the last 7 days — strong rhythm.`);
+  } else if (thisWeekLogs > 0) {
+    wins.push(`Logged ${thisWeekLogs} check-in${thisWeekLogs === 1 ? "" : "s"} across the past week.`);
+  }
+
+  const topHabit = goals
+    .filter((g) => g.kind === "habit" && g.status === "active")
+    .map((g) => ({ goal: g, streak: habitStreak(g) }))
+    .sort((a, b) => b.streak - a.streak)[0];
+  if (topHabit && topHabit.streak >= 3) {
+    wins.push(`"${topHabit.goal.title}" is on a ${topHabit.streak}-day streak.`);
+  }
+
+  const completedGoals = goals.filter((g) => g.status === "completed");
+  if (completedGoals.length > 0 && wins.length < 3) {
+    wins.push(`${completedGoals.length} mark${completedGoals.length === 1 ? "" : "s"} completed overall.`);
+  }
+
+  if (wins.length === 0) {
+    wins.push("Fresh slate — one small check-in today starts your weekly chain.");
+  }
+
+  const focusNextWeek: string[] = [];
+  const activeGoals = goals.filter((g) => g.status === "active");
+  const unloggedTodayHabit = activeGoals.find(
+    (g) => g.kind === "habit" && !g.checkIns.some((c) => c.at.startsWith(todayStr)),
+  );
+  if (unloggedTodayHabit) {
+    focusNextWeek.push(`Protect "${unloggedTodayHabit.title}" early to lock in next week's streak.`);
+  }
+
+  const stalledProject = activeGoals.find(
+    (g) =>
+      g.kind === "project" &&
+      g.milestones.some((m) => !m.done) &&
+      !g.checkIns.some((c) => {
+        const d = parseISO(c.at);
+        return !Number.isNaN(d.getTime()) && weekKeySet.has(format(d, "yyyy-MM-dd"));
+      }),
+  );
+  if (stalledProject) {
+    const nextStep = stalledProject.milestones.find((m) => !m.done);
+    focusNextWeek.push(
+      nextStep
+        ? `Unblock "${stalledProject.title}" by finishing: ${nextStep.title}.`
+        : `Schedule 20 minutes on "${stalledProject.title}" next week.`,
+    );
+  }
+
+  if (focusNextWeek.length === 0) {
+    focusNextWeek.push("Keep your core priorities light and repeatable — consistency beats intensity.");
+  }
+
+  const reflectionPrompt =
+    activeDaysThisWeek >= 5
+      ? "What made it easiest to stay consistent this week, and how can you protect that environment next week?"
+      : thisWeekLogs > 0
+        ? "Where did friction show up this week, and what 2-minute version of that habit can you use on busy days?"
+        : "Which single mark matters most to you over the next 7 days?";
+
+  return {
+    thisWeekLogs,
+    lastWeekLogs,
+    deltaPct,
+    activeDaysThisWeek,
+    dailyMask,
+    shieldsUsedThisWeek,
+    topCategory,
+    wins,
+    focusNextWeek,
+    reflectionPrompt,
+  };
 }
 
