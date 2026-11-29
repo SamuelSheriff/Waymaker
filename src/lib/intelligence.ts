@@ -39,6 +39,7 @@ export interface AIPlanSuggestion {
 
 export interface MomentumInsight {
   score: number; // 0 - 100
+  momentumXp: number; // Behavioral Momentum XP
   level: "Thriving" | "Steady" | "Building" | "Rekindling";
   summary: string;
   recommendations: string[];
@@ -204,6 +205,7 @@ export function calculateMomentum(goals: Goal[]): MomentumInsight {
       summary: "No active marks set yet. Plant your first mark to start building momentum.",
       recommendations: ["Create an achievable 7-day habit or 3-step project to ignite progress."],
       projectedCompletions: [],
+      momentumXp: 0,
     };
   }
 
@@ -215,25 +217,43 @@ export function calculateMomentum(goals: Goal[]): MomentumInsight {
   let completedMilestones = 0;
   let totalMilestones = 0;
 
+  const difficultyMultiplier = (diff?: "easy" | "medium" | "hard") => {
+    if (diff === "hard") return 2.2;
+    if (diff === "easy") return 1.0;
+    return 1.5; // medium default
+  };
+
+  let weightedCheckInScore = 0;
+  let weightedStreakScore = 0;
+  let momentumXp = 0;
+
   for (const g of active) {
+    const mult = difficultyMultiplier(g.difficulty);
     for (const c of g.checkIns) {
       const d = parseISO(c.at);
       if (!Number.isNaN(d.getTime()) && d >= twoWeeksAgo) {
         recentCheckInCount++;
+        weightedCheckInScore += 4 * mult;
+        momentumXp += Math.round(15 * mult);
       }
     }
     if (g.kind === "habit") {
-      activeHabitStreaks += habitStreak(g);
+      const s = habitStreak(g);
+      activeHabitStreaks += s;
+      weightedStreakScore += s * 5 * mult;
+      momentumXp += Math.round(s * 10 * mult);
     }
     if (g.kind === "project") {
-      completedMilestones += g.milestones.filter((m) => m.done).length;
+      const completed = g.milestones.filter((m) => m.done).length;
+      completedMilestones += completed;
       totalMilestones += g.milestones.length;
+      momentumXp += completed * 25;
     }
   }
 
-  // Calculate score 0 - 100
-  const checkInFactor = Math.min(recentCheckInCount * 4, 45); // up to 45 pts
-  const streakFactor = Math.min(activeHabitStreaks * 6, 35); // up to 35 pts
+  // Calculate score 0 - 100 with difficulty weighting
+  const checkInFactor = Math.min(weightedCheckInScore, 45); // up to 45 pts
+  const streakFactor = Math.min(weightedStreakScore, 35); // up to 35 pts
   const milestoneFactor = totalMilestones > 0 ? (completedMilestones / totalMilestones) * 20 : 10;
   const rawScore = Math.round(checkInFactor + streakFactor + milestoneFactor);
   const score = Math.max(5, Math.min(100, rawScore));
@@ -245,8 +265,27 @@ export function calculateMomentum(goals: Goal[]): MomentumInsight {
   else level = "Rekindling";
 
   const recommendations: string[] = [];
+
+  // Contextual time-of-day behavioral nudge
+  const currentHour = new Date().getHours();
+  const currentPeriod: "morning" | "afternoon" | "evening" =
+    currentHour < 12 ? "morning" : currentHour < 18 ? "afternoon" : "evening";
+
+  const periodHabits = active.filter(
+    (g) => g.kind === "habit" && (g.timeOfDay === currentPeriod || g.timeOfDay === "anytime"),
+  );
+  const unloggedPeriodHabit = periodHabits.find(
+    (g) => !g.checkIns.some((c) => c.at.startsWith(new Date().toISOString().slice(0, 10))),
+  );
+
+  if (unloggedPeriodHabit) {
+    recommendations.push(
+      `Current ${currentPeriod} ritual: Check in on "${unloggedPeriodHabit.title}" to protect your daily flow.`,
+    );
+  }
+
   const dormantHabits = active.filter((g) => g.kind === "habit" && habitStreak(g) === 0);
-  if (dormantHabits.length > 0) {
+  if (dormantHabits.length > 0 && recommendations.length < 2) {
     recommendations.push(
       `Check in on "${dormantHabits[0].title}" today to restart your momentum chain.`,
     );
@@ -255,7 +294,7 @@ export function calculateMomentum(goals: Goal[]): MomentumInsight {
   const projectsNearCompletion = active.filter(
     (g) => g.kind === "project" && g.milestones.length > 0 && g.current / g.target >= 0.7 && g.current < g.target,
   );
-  if (projectsNearCompletion.length > 0) {
+  if (projectsNearCompletion.length > 0 && recommendations.length < 3) {
     recommendations.push(
       `"${projectsNearCompletion[0].title}" is in the home stretch (${projectsNearCompletion[0].current}/${projectsNearCompletion[0].target} steps). Complete one more step to finish!`,
     );
@@ -287,6 +326,7 @@ export function calculateMomentum(goals: Goal[]): MomentumInsight {
 
   return {
     score,
+    momentumXp,
     level,
     summary:
       level === "Thriving"

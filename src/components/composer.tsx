@@ -225,6 +225,49 @@ function DraftFields({
         </div>
       )}
 
+      {/* Habit Time of Day */}
+      {draft.kind === "habit" && (
+        <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-1.5">
+            <Label htmlFor="goal-timeofday">Time of Day</Label>
+            <select
+              id="goal-timeofday"
+              value={draft.timeOfDay || "anytime"}
+              onChange={(e) =>
+                setDraft((d) => ({
+                  ...d,
+                  timeOfDay: e.target.value as "anytime" | "morning" | "afternoon" | "evening",
+                }))
+              }
+              className="h-9 rounded-md border border-input bg-background px-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+            >
+              <option value="anytime">Any Time</option>
+              <option value="morning">Morning (before noon)</option>
+              <option value="afternoon">Afternoon (noon–6 pm)</option>
+              <option value="evening">Evening (after 6 pm)</option>
+            </select>
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="goal-difficulty">Effort Level</Label>
+            <select
+              id="goal-difficulty"
+              value={draft.difficulty || "medium"}
+              onChange={(e) =>
+                setDraft((d) => ({
+                  ...d,
+                  difficulty: e.target.value as "easy" | "medium" | "hard",
+                }))
+              }
+              className="h-9 rounded-md border border-input bg-background px-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+            >
+              <option value="easy">Easy — Low friction (1× XP)</option>
+              <option value="medium">Medium — Regular effort (1.5× XP)</option>
+              <option value="hard">Hard — Requires willpower (2.2× XP)</option>
+            </select>
+          </div>
+        </div>
+      )}
+
       <div className="grid gap-1.5">
         <Label htmlFor="goal-deadline">Deadline / Target Horizon</Label>
         <Input
@@ -358,6 +401,8 @@ export function EditGoalSheet({
         obstacle: goal.obstacle,
         protocol: goal.protocol,
         frequencyPerWeek: goal.frequencyPerWeek,
+        timeOfDay: goal.timeOfDay,
+        difficulty: goal.difficulty,
       });
     }
   }, [open, goal]);
@@ -382,6 +427,8 @@ export function EditGoalSheet({
       obstacle: draft.obstacle,
       protocol: draft.protocol,
       frequencyPerWeek: draft.frequencyPerWeek,
+      timeOfDay: draft.timeOfDay,
+      difficulty: draft.difficulty,
     });
     onOpenChange(false);
     toast("Mark updated");

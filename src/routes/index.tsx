@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { format } from "date-fns";
-import { Bell, Check, ChevronRight, PenLine, Sparkles, Zap } from "lucide-react";
+import { Bell, Check, ChevronRight, Moon, PenLine, Shield, Sparkles, Sun, Sunrise, Zap } from "lucide-react";
 import { useGoalStore } from "@/lib/store";
 import { greetingFor, progressOf } from "@/lib/format";
-import { KIND_META } from "@/lib/types";
-import { loggedToday, nextMilestone } from "@/lib/stats";
+import { KIND_META, type HabitTimeOfDay } from "@/lib/types";
+import { habitStreakInfo, loggedToday, nextMilestone } from "@/lib/stats";
 import { calculateMomentum } from "@/lib/intelligence";
 import { GoalCard } from "@/components/goal-card";
 import { ProgressRing } from "@/components/progress-ring";
@@ -13,6 +13,8 @@ import { LogProgressSheet } from "@/components/composer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 import type { Goal } from "@/lib/types";
 
 export const Route = createFileRoute("/")({ component: Home });
@@ -23,7 +25,13 @@ function Home() {
   const setName = useGoalStore((s) => s.setName);
   const logProgress = useGoalStore((s) => s.logProgress);
   const toggleMilestone = useGoalStore((s) => s.toggleMilestone);
+  const useStreakShield = useGoalStore((s) => s.useStreakShield);
   const [logGoal, setLogGoal] = useState<Goal | null>(null);
+
+  const currentHour = new Date().getHours();
+  const currentPeriod: HabitTimeOfDay =
+    currentHour < 12 ? "morning" : currentHour < 18 ? "afternoon" : "evening";
+  const [periodFilter, setPeriodFilter] = useState<HabitTimeOfDay | "all">("all");
 
   const active = goals.filter((g) => g.status === "active");
   const done = goals.filter((g) => g.status === "completed");
@@ -40,6 +48,11 @@ function Home() {
   });
 
   const todayHabits = active.filter((g) => g.kind === "habit");
+  const filteredHabits = todayHabits.filter((h) => {
+    if (periodFilter === "all") return true;
+    return h.timeOfDay === periodFilter || h.timeOfDay === "anytime" || !h.timeOfDay;
+  });
+
   const nextSteps = active.flatMap((g) => {
     if (g.kind !== "project") return [];
     const step = nextMilestone(g);
@@ -93,14 +106,15 @@ function Home() {
 
         {/* Intelligent Momentum Score */}
         <div className="rounded-xl border border-sage/40 bg-secondary/30 p-4 shadow-card flex items-center gap-4">
-          <div className="flex size-14 shrink-0 items-center justify-center rounded-full bg-sage/20 border border-sage/40 text-sage font-display text-lg tabular-nums">
-            {momentum.score}
+          <div className="flex flex-col items-center justify-center size-14 shrink-0 rounded-full bg-sage/20 border border-sage/40 text-sage">
+            <span className="font-display text-lg tabular-nums leading-none">{momentum.score}</span>
+            <span className="text-[9px] uppercase font-bold tracking-tight opacity-75 mt-0.5">{momentum.momentumXp} XP</span>
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <Sparkles className="size-3 text-sage" />
               <p className="text-xs font-semibold tracking-wide text-sage uppercase">
-                {momentum.level}
+                {momentum.level} Velocity
               </p>
             </div>
             <p className="mt-0.5 text-xs text-muted-foreground line-clamp-2">
@@ -121,41 +135,139 @@ function Home() {
         </div>
       )}
 
-      {/* Today Section */}
+      {/* Today Section with Time-of-Day Contextual Grouping */}
       {todayHabits.length > 0 || dueToday.length > 0 || nextSteps.length > 0 ? (
         <section>
-          <h2 className="mb-3 text-xs font-medium tracking-wide text-muted-foreground uppercase">Today</h2>
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Today</h2>
+            {todayHabits.length > 0 && (
+              <div className="flex items-center gap-1 rounded-lg border border-border bg-card/60 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setPeriodFilter("all")}
+                  className={cn(
+                    "px-2 py-0.5 rounded text-[11px] font-medium transition",
+                    periodFilter === "all"
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPeriodFilter("morning")}
+                  className={cn(
+                    "flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition",
+                    periodFilter === "morning"
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                    currentPeriod === "morning" && periodFilter !== "morning" ? "text-amber-500 font-semibold" : "",
+                  )}
+                  title="Morning Habits"
+                >
+                  <Sunrise className="size-3" />
+                  <span className="hidden sm:inline">Morning</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPeriodFilter("afternoon")}
+                  className={cn(
+                    "flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition",
+                    periodFilter === "afternoon"
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                    currentPeriod === "afternoon" && periodFilter !== "afternoon" ? "text-amber-500 font-semibold" : "",
+                  )}
+                  title="Afternoon Focus"
+                >
+                  <Sun className="size-3" />
+                  <span className="hidden sm:inline">Afternoon</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPeriodFilter("evening")}
+                  className={cn(
+                    "flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition",
+                    periodFilter === "evening"
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                    currentPeriod === "evening" && periodFilter !== "evening" ? "text-amber-500 font-semibold" : "",
+                  )}
+                  title="Evening Reflection"
+                >
+                  <Moon className="size-3" />
+                  <span className="hidden sm:inline">Evening</span>
+                </button>
+              </div>
+            )}
+          </div>
+
           <ul className="space-y-2">
-            {todayHabits.map((g) => {
-              const doneToday = loggedToday(g);
+            {filteredHabits.map((g) => {
+              const info = habitStreakInfo(g);
+              const doneToday = info.isCoveredToday;
               return (
                 <li
                   key={`h-${g.id}`}
-                  className="flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5"
+                  className="flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5 transition-colors"
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <p className="truncate text-sm font-medium">{g.title}</p>
-                      {g.category && (
-                        <Badge variant="outline" className="text-[10px] px-1 py-0 h-4">
-                          {g.category}
+                      {g.difficulty && g.difficulty !== "medium" && (
+                        <Badge variant="outline" className="text-[10px] px-1 py-0 h-4 capitalize opacity-70">
+                          {g.difficulty}
+                        </Badge>
+                      )}
+                      {g.timeOfDay && g.timeOfDay !== "anytime" && (
+                        <Badge variant="outline" className="text-[10px] px-1 py-0 h-4 capitalize opacity-70">
+                          {g.timeOfDay}
+                        </Badge>
+                      )}
+                      {info.isShieldedToday && (
+                        <Badge variant="outline" className="text-[10px] border-amber-500/50 text-amber-500 px-1 py-0 h-4 gap-0.5">
+                          <Shield className="size-2.5 fill-amber-500/30" />
+                          <span>Shield Active</span>
                         </Badge>
                       )}
                     </div>
-                    <p className="text-xs text-muted-foreground">
-                      {doneToday ? "Logged today" : "Not yet today"}
+                    <p className="text-xs text-muted-foreground flex items-center gap-2 mt-0.5">
+                      <span>{info.isShieldedToday ? "Streak protected with shield" : doneToday ? "Logged today" : "Not yet today"}</span>
+                      {info.streak > 1 && <span className="text-sage font-medium">· {info.streak}d streak</span>}
+                      {info.shieldsRemaining > 0 && !doneToday && (
+                        <span className="text-amber-500/80">· {info.shieldsRemaining} shields available</span>
+                      )}
                     </p>
                   </div>
-                  <Button
-                    size="sm"
-                    variant={doneToday ? "secondary" : "default"}
-                    onClick={() => !doneToday && logProgress(g.id, 1, "")}
-                    aria-label={doneToday ? `${g.title} logged` : `Check in ${g.title}`}
-                    disabled={doneToday}
-                  >
-                    <Check className="size-3.5" />
-                    {doneToday ? "Done" : "Log"}
-                  </Button>
+
+                  <div className="flex items-center gap-1.5">
+                    {info.canUseShieldToday && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-8 px-2 text-xs text-amber-500 hover:text-amber-400 hover:bg-amber-500/10 gap-1"
+                        onClick={() => {
+                          useStreakShield(g.id);
+                          toast(`Streak shield deployed for "${g.title}"! Rest easy today.`);
+                        }}
+                        title="Use Streak Freeze Shield (for rest, travel, or recovery)"
+                      >
+                        <Shield className="size-3.5" />
+                        <span className="hidden sm:inline">Freeze</span>
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant={doneToday ? "secondary" : "default"}
+                      onClick={() => !doneToday && logProgress(g.id, 1, "")}
+                      aria-label={doneToday ? `${g.title} logged` : `Check in ${g.title}`}
+                      disabled={doneToday}
+                    >
+                      <Check className="size-3.5" />
+                      {doneToday ? "Done" : "Log"}
+                    </Button>
+                  </div>
                 </li>
               );
             })}

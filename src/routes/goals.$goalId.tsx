@@ -13,7 +13,7 @@ import {
   Pencil,
   Play,
   Plus,
-  ShieldAlert,
+  Shield,
   Sparkles,
   Trash2,
   Zap,
@@ -22,7 +22,7 @@ import { toast } from "sonner";
 import { useGoalStore } from "@/lib/store";
 import { deadlineCopy, formatAmount, formatDay, progressLabel, progressOf } from "@/lib/format";
 import { KIND_META } from "@/lib/types";
-import { daysUntil, habitStreak, remainingOf, weeklyNeeded } from "@/lib/stats";
+import { daysUntil, habitStreakInfo, remainingOf, weeklyNeeded } from "@/lib/stats";
 import { populateGoalBoard } from "@/lib/intelligence";
 import { ProgressRing } from "@/components/progress-ring";
 import { HabitWeek } from "@/components/habit-week";
@@ -58,6 +58,7 @@ function GoalDetail() {
   const deleteGoal = useGoalStore((s) => s.deleteGoal);
   const undoLastCheckIn = useGoalStore((s) => s.undoLastCheckIn);
   const populateBoardWithPlan = useGoalStore((s) => s.populateBoardWithPlan);
+  const useStreakShield = useGoalStore((s) => s.useStreakShield);
 
   const [logOpen, setLogOpen] = useState(false);
   const [remOpen, setRemOpen] = useState(false);
@@ -81,7 +82,8 @@ function GoalDetail() {
   const pct = Math.round(progressOf(goal) * 100);
   const due = deadlineCopy(goal.deadline);
   const history = [...goal.checkIns].reverse();
-  const streak = goal.kind === "habit" ? habitStreak(goal) : 0;
+  const streakInfo = goal.kind === "habit" ? habitStreakInfo(goal) : null;
+  const streak = streakInfo?.streak ?? 0;
   const remaining = remainingOf(goal);
   const weekly = weeklyNeeded(goal);
   const days = daysUntil(goal.deadline);
@@ -126,6 +128,21 @@ function GoalDetail() {
                 {goal.priority}
               </Badge>
             )}
+            {goal.kind === "habit" && goal.timeOfDay && goal.timeOfDay !== "anytime" && (
+              <Badge variant="outline" className="capitalize">{goal.timeOfDay}</Badge>
+            )}
+            {goal.kind === "habit" && goal.difficulty && (
+              <Badge
+                variant="outline"
+                className={cn(
+                  "capitalize",
+                  goal.difficulty === "hard" && "border-orange-500/50 text-orange-500",
+                  goal.difficulty === "easy" && "border-sage/50 text-sage",
+                )}
+              >
+                {goal.difficulty}
+              </Badge>
+            )}
             {goal.status === "completed" ? <Badge variant="sage">Done</Badge> : null}
             {goal.status === "paused" ? <Badge variant="outline">Paused</Badge> : null}
           </div>
@@ -159,7 +176,7 @@ function GoalDetail() {
 
       {/* Habit Metrics */}
       {goal.kind === "habit" ? (
-        <div className="rounded-xl border border-border bg-card px-4 py-3">
+        <div className="rounded-xl border border-border bg-card px-4 py-3 space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div>
               <p className="text-sm">
@@ -174,6 +191,35 @@ function GoalDetail() {
             </div>
             <HabitWeek goal={goal} />
           </div>
+
+          {/* Shield Status */}
+          {(goal.streakShields !== undefined || (goal.shieldUsedDates?.length ?? 0) > 0) && (
+            <div className="flex items-center justify-between pt-1 border-t border-border/60">
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Shield className="size-3.5 text-amber-500" />
+                <span>
+                  {goal.streakShields ?? 0} Streak Shield{(goal.streakShields ?? 0) !== 1 ? "s" : ""} available
+                </span>
+                {(goal.shieldUsedDates?.length ?? 0) > 0 && (
+                  <span className="opacity-60">· {goal.shieldUsedDates!.length} used</span>
+                )}
+              </div>
+              {(goal.streakShields ?? 0) > 0 && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-xs text-amber-500 hover:text-amber-400 hover:bg-amber-500/10 gap-1"
+                  onClick={() => {
+                    useStreakShield(goal.id);
+                    toast("Streak shield deployed for today!");
+                  }}
+                >
+                  <Shield className="size-3" />
+                  Use Today
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       ) : null}
 

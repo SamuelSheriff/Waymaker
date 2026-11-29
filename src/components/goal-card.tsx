@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Check, ChevronRight } from "lucide-react";
+import { Check, ChevronRight, Shield } from "lucide-react";
 import type { MouseEvent } from "react";
 import type { Goal } from "@/lib/types";
 import { KIND_META } from "@/lib/types";
@@ -58,6 +58,17 @@ export function GoalCard({
               {goal.status === "completed" ? <Badge variant="sage">Done</Badge> : null}
               {goal.status === "paused" ? <Badge variant="outline">Paused</Badge> : null}
               {streak > 1 ? <Badge variant="sage">{streak} streak</Badge> : null}
+              {goal.kind === "habit" && (goal.streakShields ?? 0) > 0 ? (
+                <Badge variant="outline" className="border-amber-500/40 text-amber-500 gap-1 text-[10px] px-1.5 py-0 h-4.5" title={`${goal.streakShields} Streak Shields available`}>
+                  <Shield className="size-2.5 fill-amber-500/20" />
+                  <span>{goal.streakShields}</span>
+                </Badge>
+              ) : null}
+              {goal.kind === "habit" && goal.timeOfDay && goal.timeOfDay !== "anytime" ? (
+                <Badge variant="outline" className="capitalize text-[10px] px-1.5 py-0 h-4.5 opacity-80">
+                  {goal.timeOfDay}
+                </Badge>
+              ) : null}
             </div>
             <h3 className="mt-2 font-display text-lg font-medium tracking-tight text-foreground">
               {goal.title}

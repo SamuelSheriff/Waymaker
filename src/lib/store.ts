@@ -11,11 +11,14 @@ import type {
   BoardConnection,
   Milestone,
   Profile,
+  HabitDifficulty,
+  HabitTimeOfDay,
 } from "./types";
 import { KIND_META } from "./types";
 import { nid } from "./utils";
 import { INBOX_BOARD_ID, SEED_BOARDS, SEED_GOALS } from "./seed";
-import { effectiveTarget } from "./format";
+import { effectiveTarget, todayKey } from "./format";
+import { checkInDays } from "./stats";
 
 export interface GoalDraft {
   title: string;
@@ -29,6 +32,8 @@ export interface GoalDraft {
   obstacle?: string;
   protocol?: string;
   frequencyPerWeek?: number;
+  timeOfDay?: HabitTimeOfDay;
+  difficulty?: HabitDifficulty;
   milestones?: Array<{ title: string; notes?: string }>;
 }
 
@@ -69,12 +74,18 @@ interface GoalState {
         | "obstacle"
         | "protocol"
         | "frequencyPerWeek"
+        | "timeOfDay"
+        | "difficulty"
+        | "streakShields"
+        | "shieldUsedDates"
       >
     >,
   ) => void;
   deleteGoal: (id: string) => void;
   setStatus: (id: string, status: GoalStatus) => void;
   logProgress: (id: string, amount: number, note: string) => void;
+  useStreakShield: (goalId: string, dateKey?: string) => void;
+  replenishShields: (goalId: string, count?: number) => void;
   undoLastCheckIn: (id: string) => void;
   toggleMilestone: (goalId: string, milestoneId: string) => void;
   addMilestone: (goalId: string, title: string, notes?: string) => void;
@@ -239,6 +250,10 @@ export const useGoalStore = create<GoalState>()(
           obstacle: draft.obstacle?.trim() || undefined,
           protocol: draft.protocol?.trim() || undefined,
           frequencyPerWeek: draft.frequencyPerWeek || undefined,
+          timeOfDay: draft.timeOfDay || (draft.kind === "habit" ? "anytime" : undefined),
+          difficulty: draft.difficulty || (draft.kind === "habit" ? "medium" : undefined),
+          streakShields: draft.kind === "habit" ? 2 : undefined,
+          shieldUsedDates: draft.kind === "habit" ? [] : undefined,
           updatedAt: new Date().toISOString(),
         };
 
@@ -293,9 +308,35 @@ export const useGoalStore = create<GoalState>()(
             if (g.id !== id) return g;
             const milestoneDriven = g.kind === "project" && g.milestones.length > 0;
             const current = milestoneDriven ? g.current : Math.max(0, g.current + amount);
+
+            // Behavioral Streak Shield: auto-freeze yesterday if missed but streak is maintained
+            let streakShields = g.streakShields ?? (g.kind === "habit" ? 2 : 0);
+            let shieldUsedDates = g.shieldUsedDates ? [...g.shieldUsedDates] : [];
+
+            if (g.kind === "habit" && streakShields > 0) {
+              const yesterdayCursor = new Date();
+              yesterdayCursor.setDate(yesterdayCursor.getDate() - 1);
+              const yesterday = todayKey(yesterdayCursor);
+
+              const days = checkInDays(g.checkIns);
+              const yesterdayCovered = days.has(yesterday) || shieldUsedDates.includes(yesterday);
+              if (!yesterdayCovered) {
+                // If user had an active day 2 days ago, protect the streak by shielding yesterday!
+                const twoDaysAgoCursor = new Date();
+                twoDaysAgoCursor.setDate(twoDaysAgoCursor.getDate() - 2);
+                const twoDaysAgo = todayKey(twoDaysAgoCursor);
+                if (days.has(twoDaysAgo) || shieldUsedDates.includes(twoDaysAgo)) {
+                  shieldUsedDates.push(yesterday);
+                  streakShields = Math.max(0, streakShields - 1);
+                }
+              }
+            }
+
             const next: Goal = {
               ...g,
               current,
+              streakShields,
+              shieldUsedDates,
               updatedAt: new Date().toISOString(),
               checkIns: [
                 ...g.checkIns,
@@ -306,6 +347,34 @@ export const useGoalStore = create<GoalState>()(
               next.status = "completed";
             }
             return next;
+          }),
+        }),
+      useStreakShield: (goalId, dateKey) =>
+        set({
+          goals: get().goals.map((g) => {
+            if (g.id !== goalId) return g;
+            const shields = g.streakShields ?? (g.kind === "habit" ? 2 : 0);
+            if (shields <= 0) return g;
+            const key = dateKey || todayKey(new Date());
+            const existing = g.shieldUsedDates || [];
+            if (existing.includes(key)) return g;
+            return {
+              ...g,
+              streakShields: shields - 1,
+              shieldUsedDates: [...existing, key],
+              updatedAt: new Date().toISOString(),
+            };
+          }),
+        }),
+      replenishShields: (goalId, count = 2) =>
+        set({
+          goals: get().goals.map((g) => {
+            if (g.id !== goalId) return g;
+            return {
+              ...g,
+              streakShields: Math.min(5, (g.streakShields ?? 0) + count),
+              updatedAt: new Date().toISOString(),
+            };
           }),
         }),
       undoLastCheckIn: (id) =>
@@ -382,10 +451,10 @@ export const useGoalStore = create<GoalState>()(
           goals: get().goals.map((g) =>
             g.id === goalId && g.reminder
               ? {
-                  ...g,
-                  reminder: { ...g.reminder, lastFiredDate: dateKey },
-                  updatedAt: new Date().toISOString(),
-                }
+                ...g,
+                reminder: { ...g.reminder, lastFiredDate: dateKey },
+                updatedAt: new Date().toISOString(),
+              }
               : g,
           ),
         }),
@@ -409,10 +478,10 @@ export const useGoalStore = create<GoalState>()(
           boards: get().boards.map((b) =>
             b.id === boardId
               ? {
-                  ...b,
-                  stickies: [...b.stickies, { ...sticky, id }],
-                  updatedAt: new Date().toISOString(),
-                }
+                ...b,
+                stickies: [...b.stickies, { ...sticky, id }],
+                updatedAt: new Date().toISOString(),
+              }
               : b,
           ),
         });
@@ -423,10 +492,10 @@ export const useGoalStore = create<GoalState>()(
           boards: get().boards.map((b) =>
             b.id === boardId
               ? {
-                  ...b,
-                  stickies: b.stickies.map((s) => (s.id === stickyId ? { ...s, ...patch } : s)),
-                  updatedAt: new Date().toISOString(),
-                }
+                ...b,
+                stickies: b.stickies.map((s) => (s.id === stickyId ? { ...s, ...patch } : s)),
+                updatedAt: new Date().toISOString(),
+              }
               : b,
           ),
         }),
@@ -435,14 +504,14 @@ export const useGoalStore = create<GoalState>()(
           boards: get().boards.map((b) =>
             b.id === boardId
               ? {
-                  ...b,
-                  stickies: b.stickies.filter((s) => s.id !== stickyId),
-                  // Also clean up connections attached to this sticky
-                  connections: (b.connections || []).filter(
-                    (c) => c.fromId !== stickyId && c.toId !== stickyId,
-                  ),
-                  updatedAt: new Date().toISOString(),
-                }
+                ...b,
+                stickies: b.stickies.filter((s) => s.id !== stickyId),
+                // Also clean up connections attached to this sticky
+                connections: (b.connections || []).filter(
+                  (c) => c.fromId !== stickyId && c.toId !== stickyId,
+                ),
+                updatedAt: new Date().toISOString(),
+              }
               : b,
           ),
         }),
@@ -452,10 +521,10 @@ export const useGoalStore = create<GoalState>()(
           boards: get().boards.map((b) =>
             b.id === boardId
               ? {
-                  ...b,
-                  connections: [...(b.connections || []), { ...connection, id }],
-                  updatedAt: new Date().toISOString(),
-                }
+                ...b,
+                connections: [...(b.connections || []), { ...connection, id }],
+                updatedAt: new Date().toISOString(),
+              }
               : b,
           ),
         });
@@ -466,10 +535,10 @@ export const useGoalStore = create<GoalState>()(
           boards: get().boards.map((b) =>
             b.id === boardId
               ? {
-                  ...b,
-                  connections: (b.connections || []).filter((c) => c.id !== connectionId),
-                  updatedAt: new Date().toISOString(),
-                }
+                ...b,
+                connections: (b.connections || []).filter((c) => c.id !== connectionId),
+                updatedAt: new Date().toISOString(),
+              }
               : b,
           ),
         }),
@@ -478,11 +547,11 @@ export const useGoalStore = create<GoalState>()(
           boards: get().boards.map((b) =>
             b.id === boardId
               ? {
-                  ...b,
-                  stickies: [...b.stickies, ...stickies],
-                  connections: [...(b.connections || []), ...connections],
-                  updatedAt: new Date().toISOString(),
-                }
+                ...b,
+                stickies: [...b.stickies, ...stickies],
+                connections: [...(b.connections || []), ...connections],
+                updatedAt: new Date().toISOString(),
+              }
               : b,
           ),
         }),
@@ -519,12 +588,12 @@ export const useGoalStore = create<GoalState>()(
           boards: get().boards.map((b) =>
             b.id === boardId
               ? {
-                  ...b,
-                  strokes: [],
-                  stickies: b.id === INBOX_BOARD_ID ? b.stickies : [],
-                  connections: b.id === INBOX_BOARD_ID ? b.connections : [],
-                  updatedAt: new Date().toISOString(),
-                }
+                ...b,
+                strokes: [],
+                stickies: b.id === INBOX_BOARD_ID ? b.stickies : [],
+                connections: b.id === INBOX_BOARD_ID ? b.connections : [],
+                updatedAt: new Date().toISOString(),
+              }
               : b,
           ),
         }),
@@ -579,8 +648,8 @@ export const useGoalStore = create<GoalState>()(
         if (typeof window === "undefined") {
           return {
             getItem: () => null,
-            setItem: () => {},
-            removeItem: () => {},
+            setItem: () => { },
+            removeItem: () => { },
           };
         }
         return localStorage;
@@ -626,6 +695,8 @@ export function defaultDraft(kind: GoalKind = "purchase"): GoalDraft {
     deadline: null,
     category: "Craft & Work",
     priority: "medium",
+    timeOfDay: kind === "habit" ? "anytime" : undefined,
+    difficulty: kind === "habit" ? "medium" : undefined,
   };
 }
 

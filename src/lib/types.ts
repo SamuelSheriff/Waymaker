@@ -3,6 +3,9 @@ export type GoalStatus = "active" | "paused" | "completed";
 export type StickyTone = "paper" | "sage" | "ink" | "clay" | "gold";
 export type DrawTool = "pen" | "line" | "highlighter" | "eraser";
 
+export type HabitTimeOfDay = "morning" | "afternoon" | "evening" | "anytime";
+export type HabitDifficulty = "easy" | "medium" | "hard";
+
 export type BoardNodeKind = "card" | "rectangle" | "circle" | "diamond" | "pill" | "symbol";
 export type BoardSymbol = "star" | "target" | "flag" | "sparkle" | "alert" | "heart" | "lightbulb" | "check";
 
@@ -50,6 +53,10 @@ export interface Goal {
   obstacle?: string;
   protocol?: string;
   frequencyPerWeek?: number;
+  timeOfDay?: HabitTimeOfDay;
+  difficulty?: HabitDifficulty;
+  streakShields?: number;
+  shieldUsedDates?: string[];
   updatedAt?: string;
 }
 
@@ -112,6 +119,8 @@ export interface GoalDraft {
   obstacle?: string;
   protocol?: string;
   frequencyPerWeek?: number;
+  timeOfDay?: HabitTimeOfDay;
+  difficulty?: HabitDifficulty;
   milestones?: Array<{ title: string; notes?: string }>;
 }
 
