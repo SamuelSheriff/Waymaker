@@ -93,21 +93,25 @@ let cachedUserId: string | null = null;
  * Uses Supabase Anonymous Auth (issuing genuine signed JWTs) when enabled,
  * and falls back gracefully to the device client ID if offline or auth is disabled.
  */
-export async function ensureAuthSession(): Promise<{ userId: string; clientId: string }> {
+export async function ensureAuthSession(): Promise<{
+  userId: string;
+  clientId: string;
+  isAccountUser: boolean;
+}> {
   const clientId = getClientId();
   if (typeof window === "undefined") {
-    return { userId: clientId, clientId };
-  }
-
-  if (cachedUserId) {
-    return { userId: cachedUserId, clientId };
+    return { userId: clientId, clientId, isAccountUser: false };
   }
 
   try {
     const { data: sessionData } = await supabase.auth.getSession();
     if (sessionData?.session?.user) {
       cachedUserId = sessionData.session.user.id;
-      return { userId: cachedUserId, clientId };
+      return {
+        userId: cachedUserId,
+        clientId,
+        isAccountUser: !sessionData.session.user.is_anonymous,
+      };
     }
 
     // Attempt anonymous sign-in
@@ -115,7 +119,7 @@ export async function ensureAuthSession(): Promise<{ userId: string; clientId: s
       const { data: anonData, error: anonError } = await supabase.auth.signInAnonymously();
       if (!anonError && anonData?.user) {
         cachedUserId = anonData.user.id;
-        return { userId: cachedUserId, clientId };
+        return { userId: cachedUserId, clientId, isAccountUser: false };
       }
     }
   } catch (err) {
@@ -123,7 +127,7 @@ export async function ensureAuthSession(): Promise<{ userId: string; clientId: s
   }
 
   cachedUserId = clientId;
-  return { userId: clientId, clientId };
+  return { userId: clientId, clientId, isAccountUser: false };
 }
 
 export function toAccountUser(user: {
@@ -341,12 +345,13 @@ export const TABLES = {
 
 export async function fetchGoalsFromCloud(): Promise<Goal[] | null> {
   try {
-    const { userId, clientId } = await ensureAuthSession();
-    // Scoped query: fetch goals owned by this user or this device client
+    const { userId, clientId, isAccountUser } = await ensureAuthSession();
+    // Scope to user_id when signed into an account so another user on the same browser doesn't inherit old client_id rows
+    const filter = isAccountUser ? `user_id.eq.${userId}` : `client_id.eq.${clientId},user_id.eq.${userId}`;
     const { data, error } = await supabase
       .from(TABLES.GOALS)
       .select("*")
-      .or(`client_id.eq.${clientId},user_id.eq.${userId}`)
+      .or(filter)
       .order("created_at", { ascending: false });
 
     if (error) {
@@ -424,7 +429,11 @@ export async function syncGoalsBatch(goals: Goal[]): Promise<void> {
 export async function deleteGoalFromCloud(id: string): Promise<void> {
   try {
     const { userId, clientId } = await ensureAuthSession();
-    await supabase.from(TABLES.GOALS).delete().match({ id, client_id: clientId });
+    await supabase
+      .from(TABLES.GOALS)
+      .delete()
+      .eq("id", id)
+      .or(`client_id.eq.${clientId},user_id.eq.${userId}`);
   } catch (err) {
     console.warn("[Supabase] Goal delete exception:", err);
   }
@@ -432,11 +441,12 @@ export async function deleteGoalFromCloud(id: string): Promise<void> {
 
 export async function fetchBoardsFromCloud(): Promise<Board[] | null> {
   try {
-    const { userId, clientId } = await ensureAuthSession();
+    const { userId, clientId, isAccountUser } = await ensureAuthSession();
+    const filter = isAccountUser ? `user_id.eq.${userId}` : `client_id.eq.${clientId},user_id.eq.${userId}`;
     const { data, error } = await supabase
       .from(TABLES.BOARDS)
       .select("*")
-      .or(`client_id.eq.${clientId},user_id.eq.${userId}`);
+      .or(filter);
 
     if (error) {
       console.warn("[Supabase] Failed to fetch boards:", error.message);
@@ -487,7 +497,11 @@ export async function syncBoardsBatch(boards: Board[]): Promise<void> {
 export async function deleteBoardFromCloud(id: string): Promise<void> {
   try {
     const { userId, clientId } = await ensureAuthSession();
-    await supabase.from(TABLES.BOARDS).delete().match({ id, client_id: clientId });
+    await supabase
+      .from(TABLES.BOARDS)
+      .delete()
+      .eq("id", id)
+      .or(`client_id.eq.${clientId},user_id.eq.${userId}`);
   } catch (err) {
     console.warn("[Supabase] Board delete exception:", err);
   }
@@ -495,11 +509,12 @@ export async function deleteBoardFromCloud(id: string): Promise<void> {
 
 export async function fetchProfileFromCloud(): Promise<Profile | null> {
   try {
-    const { userId, clientId } = await ensureAuthSession();
+    const { userId, clientId, isAccountUser } = await ensureAuthSession();
+    const filter = isAccountUser ? `user_id.eq.${userId}` : `id.eq.${clientId},user_id.eq.${userId}`;
     const { data, error } = await supabase
       .from(TABLES.PROFILE)
       .select("*")
-      .or(`id.eq.${clientId},user_id.eq.${userId}`)
+      .or(filter)
       .maybeSingle();
 
     if (error) {

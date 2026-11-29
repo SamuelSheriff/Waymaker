@@ -55,6 +55,7 @@ interface GoalState {
   setHydrateReady: (v: boolean) => void;
   ensureSeeded: () => void;
   resetToSeed: () => void;
+  clearAllData: () => void;
   setName: (name: string) => void;
   setProfile: (profile: Partial<Profile>) => void;
   addGoal: (draft: GoalDraft) => string;
@@ -204,6 +205,14 @@ export const useGoalStore = create<GoalState>()(
           hydrateReady: true,
           goals: SEED_GOALS,
           boards: SEED_BOARDS,
+          lastBoardId: INBOX_BOARD_ID,
+        }),
+      clearAllData: () =>
+        set({
+          hasInitialized: true,
+          hydrateReady: true,
+          goals: [],
+          boards: [{ ...EMPTY_INBOX, updatedAt: new Date().toISOString() }],
           lastBoardId: INBOX_BOARD_ID,
         }),
       setName: (name) => set((s) => ({ profile: { ...s.profile, name } })),

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { CheckCircle2, Cloud, KeyRound, LogIn, LogOut, ShieldAlert, ShieldCheck, UserPlus, UserRound } from "lucide-react";
+import { CheckCircle2, Cloud, KeyRound, LogIn, LogOut, ShieldAlert, ShieldCheck, Trash2, UserPlus, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import {
   getAccountUser,
@@ -10,6 +10,16 @@ import {
 } from "@/lib/supabase";
 import { resyncCloud } from "@/lib/sync";
 import { useGoalStore } from "@/lib/store";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,11 +32,14 @@ function AccountPage() {
   const profile = useGoalStore((s) => s.profile);
   const goalsCount = useGoalStore((s) => s.goals.length);
   const boardsCount = useGoalStore((s) => s.boards.length);
+  const clearAllData = useGoalStore((s) => s.clearAllData);
+  const setName = useGoalStore((s) => s.setName);
 
   const [user, setUser] = useState<AccountUser | null>(null);
   const [checking, setChecking] = useState(true);
   const [newPassword, setNewPassword] = useState("");
   const [updatingPw, setUpdatingPw] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -58,6 +71,8 @@ function AccountPage() {
 
   async function handleSignOut() {
     await signOutAccount();
+    clearAllData();
+    setName("");
     setUser(null);
     toast("Signed out");
     void navigate({ to: "/login" });
@@ -159,10 +174,54 @@ function AccountPage() {
             </Button>
           </form>
 
+          <section className="rounded-xl border border-border bg-card p-5 shadow-card space-y-3">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <Trash2 className="size-3.5 text-destructive" />
+              <span>Workspace Data</span>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Start with a clean slate by removing all existing marks, check-in logs, and visual boards from your account.
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="text-destructive border-destructive/40 hover:bg-destructive/10"
+              onClick={() => setConfirmClear(true)}
+            >
+              <Trash2 className="size-3.5" />
+              Clear all marks &amp; boards
+            </Button>
+          </section>
+
           <Button type="button" variant="outline" className="w-full text-destructive" onClick={handleSignOut}>
             <LogOut className="size-4" />
             Sign out
           </Button>
+
+          <AlertDialog open={confirmClear} onOpenChange={setConfirmClear}>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Clear all marks &amp; boards?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  This permanently deletes all {goalsCount} marks and your visual boards so you can start fresh.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  className="bg-destructive text-destructive-foreground"
+                  onClick={() => {
+                    clearAllData();
+                    setConfirmClear(false);
+                    toast("Workspace cleared — ready for a fresh start");
+                  }}
+                >
+                  Clear everything
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </>
       ) : (
         <section className="rounded-xl border border-border bg-card p-6 shadow-card space-y-4">

@@ -41,6 +41,7 @@ function RegisterPage() {
         return;
       }
 
+      useGoalStore.getState().clearAllData();
       setName(username.trim());
       if (res.user) {
         setProfile({ userId: res.user.id });

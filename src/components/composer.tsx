@@ -681,6 +681,7 @@ export function SettingsSheet({
   const exportSnapshot = useGoalStore((s) => s.exportSnapshot);
   const importSnapshot = useGoalStore((s) => s.importSnapshot);
   const resetToSeed = useGoalStore((s) => s.resetToSeed);
+  const clearAllData = useGoalStore((s) => s.clearAllData);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [localName, setLocalName] = useState(profile.name);
@@ -689,6 +690,7 @@ export function SettingsSheet({
     profile.aiProvider || "offline",
   );
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
 
   useEffect(() => {
     if (open) {
@@ -890,13 +892,22 @@ export function SettingsSheet({
               </div>
             </div>
 
-            <button
-              type="button"
-              className="text-left text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline pt-1"
-              onClick={() => setConfirmReset(true)}
-            >
-              Reset to sample marks
-            </button>
+            <div className="flex items-center justify-between gap-3 pt-1">
+              <button
+                type="button"
+                className="text-left text-xs text-destructive underline-offset-4 hover:underline"
+                onClick={() => setConfirmClear(true)}
+              >
+                Clear all records (start fresh)
+              </button>
+              <button
+                type="button"
+                className="text-right text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                onClick={() => setConfirmReset(true)}
+              >
+                Load sample marks
+              </button>
+            </div>
           </DrawerBody>
           <DrawerFooter>
             <Button type="button" onClick={save}>
@@ -926,6 +937,30 @@ export function SettingsSheet({
               }}
             >
               Reset to samples
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog open={confirmClear} onOpenChange={setConfirmClear}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Clear all marks &amp; boards?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This removes all marks, check-in logs, and visual boards so you can start with an empty workspace.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep mine</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground"
+              onClick={() => {
+                clearAllData();
+                setConfirmClear(false);
+                onOpenChange(false);
+                toast("All records cleared");
+              }}
+            >
+              Clear everything
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
