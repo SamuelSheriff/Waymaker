@@ -30,6 +30,11 @@ CREATE TABLE IF NOT EXISTS public.waymark_goals (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+-- CREATE TABLE IF NOT EXISTS does not add columns to a table created earlier.
+ALTER TABLE public.waymark_goals
+  ADD COLUMN IF NOT EXISTS user_id TEXT,
+  ADD COLUMN IF NOT EXISTS client_id TEXT NOT NULL DEFAULT 'default_client';
+
 -- Ultra-fast indexes for both authenticated user_id and device client_id
 CREATE INDEX IF NOT EXISTS idx_waymark_goals_client ON public.waymark_goals(client_id);
 CREATE INDEX IF NOT EXISTS idx_waymark_goals_user ON public.waymark_goals(user_id);
@@ -47,6 +52,10 @@ CREATE TABLE IF NOT EXISTS public.waymark_boards (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+ALTER TABLE public.waymark_boards
+  ADD COLUMN IF NOT EXISTS user_id TEXT,
+  ADD COLUMN IF NOT EXISTS client_id TEXT NOT NULL DEFAULT 'default_client';
+
 CREATE INDEX IF NOT EXISTS idx_waymark_boards_client ON public.waymark_boards(client_id);
 CREATE INDEX IF NOT EXISTS idx_waymark_boards_user ON public.waymark_boards(user_id);
 
@@ -60,7 +69,43 @@ CREATE TABLE IF NOT EXISTS public.waymark_profile (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+ALTER TABLE public.waymark_profile
+  ADD COLUMN IF NOT EXISTS user_id TEXT,
+  ADD COLUMN IF NOT EXISTS client_id TEXT NOT NULL DEFAULT 'default_client';
+
 CREATE INDEX IF NOT EXISTS idx_waymark_profile_user ON public.waymark_profile(user_id);
+
+-- 4. Wellness State
+CREATE TABLE IF NOT EXISTS public.waymaker_wellness (
+  id TEXT PRIMARY KEY,
+  user_id TEXT,
+  client_id TEXT NOT NULL DEFAULT 'default_client',
+  data JSONB DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.waymaker_wellness
+  ADD COLUMN IF NOT EXISTS user_id TEXT,
+  ADD COLUMN IF NOT EXISTS client_id TEXT NOT NULL DEFAULT 'default_client';
+
+CREATE INDEX IF NOT EXISTS idx_waymaker_wellness_user ON public.waymaker_wellness(user_id);
+CREATE INDEX IF NOT EXISTS idx_waymaker_wellness_client ON public.waymaker_wellness(client_id);
+
+-- 5. Finance State
+CREATE TABLE IF NOT EXISTS public.waymaker_finance (
+  id TEXT PRIMARY KEY,
+  user_id TEXT,
+  client_id TEXT NOT NULL DEFAULT 'default_client',
+  data JSONB DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.waymaker_finance
+  ADD COLUMN IF NOT EXISTS user_id TEXT,
+  ADD COLUMN IF NOT EXISTS client_id TEXT NOT NULL DEFAULT 'default_client';
+
+CREATE INDEX IF NOT EXISTS idx_waymaker_finance_user ON public.waymaker_finance(user_id);
+CREATE INDEX IF NOT EXISTS idx_waymaker_finance_client ON public.waymaker_finance(client_id);
 
 -- ============================================================================
 -- ROW LEVEL SECURITY (RLS) POLICIES
@@ -68,6 +113,8 @@ CREATE INDEX IF NOT EXISTS idx_waymark_profile_user ON public.waymark_profile(us
 ALTER TABLE public.waymark_goals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.waymark_boards ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.waymark_profile ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.waymaker_wellness ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.waymaker_finance ENABLE ROW LEVEL SECURITY;
 
 -- Drop legacy wide-open policies
 DROP POLICY IF EXISTS "Allow anon all on waymark_goals" ON public.waymark_goals;
@@ -79,6 +126,13 @@ DROP POLICY IF EXISTS "User isolation on waymark_profile" ON public.waymark_prof
 DROP POLICY IF EXISTS "Scoped anon access on waymark_goals" ON public.waymark_goals;
 DROP POLICY IF EXISTS "Scoped anon access on waymark_boards" ON public.waymark_boards;
 DROP POLICY IF EXISTS "Scoped anon access on waymark_profile" ON public.waymark_profile;
+DROP POLICY IF EXISTS "Authenticated user access on waymark_goals" ON public.waymark_goals;
+DROP POLICY IF EXISTS "Authenticated user access on waymark_boards" ON public.waymark_boards;
+DROP POLICY IF EXISTS "Authenticated user access on waymark_profile" ON public.waymark_profile;
+DROP POLICY IF EXISTS "Authenticated user access on waymaker_wellness" ON public.waymaker_wellness;
+DROP POLICY IF EXISTS "Authenticated user access on waymaker_finance" ON public.waymaker_finance;
+DROP POLICY IF EXISTS "Scoped anon access on waymaker_wellness" ON public.waymaker_wellness;
+DROP POLICY IF EXISTS "Scoped anon access on waymaker_finance" ON public.waymaker_finance;
 
 -- A. Authenticated Users (Supabase Auth / Anonymous Auth with JWTs)
 CREATE POLICY "Authenticated user access on waymark_goals" ON public.waymark_goals
@@ -142,6 +196,80 @@ CREATE POLICY "Scoped anon access on waymark_profile" ON public.waymark_profile
     )
   );
 
+CREATE POLICY "Authenticated user access on waymaker_wellness" ON public.waymaker_wellness
+  FOR ALL TO authenticated
+  USING (user_id = auth.uid()::text OR client_id = auth.uid()::text)
+  WITH CHECK (user_id = auth.uid()::text OR client_id = auth.uid()::text);
+
+CREATE POLICY "Authenticated user access on waymaker_finance" ON public.waymaker_finance
+  FOR ALL TO authenticated
+  USING (user_id = auth.uid()::text OR client_id = auth.uid()::text)
+  WITH CHECK (user_id = auth.uid()::text OR client_id = auth.uid()::text);
+
+CREATE POLICY "Scoped anon access on waymaker_wellness" ON public.waymaker_wellness
+  FOR ALL TO anon
+  USING (
+    client_id = COALESCE(
+      NULLIF(current_setting('request.headers', true)::json->>'x-client-id', ''),
+      '__blocked__'
+    )
+  )
+  WITH CHECK (
+    client_id = COALESCE(
+      NULLIF(current_setting('request.headers', true)::json->>'x-client-id', ''),
+      '__blocked__'
+    )
+  );
+
+CREATE POLICY "Scoped anon access on waymaker_finance" ON public.waymaker_finance
+  FOR ALL TO anon
+  USING (
+    client_id = COALESCE(
+      NULLIF(current_setting('request.headers', true)::json->>'x-client-id', ''),
+      '__blocked__'
+    )
+  )
+  WITH CHECK (
+    client_id = COALESCE(
+      NULLIF(current_setting('request.headers', true)::json->>'x-client-id', ''),
+      '__blocked__'
+    )
+  );
+
 -- Enable real-time for live cross-device sync
-ALTER PUBLICATION supabase_realtime ADD TABLE public.waymark_goals;
-ALTER PUBLICATION supabase_realtime ADD TABLE public.waymark_boards;
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'waymark_goals'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.waymark_goals;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'waymark_boards'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.waymark_boards;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'waymaker_wellness'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.waymaker_wellness;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'waymaker_finance'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.waymaker_finance;
+  END IF;
+END;
+$$;

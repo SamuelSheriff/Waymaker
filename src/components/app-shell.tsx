@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { ArrowLeft, ChartNoAxesColumn, Flag, House, PenLine, Plus, UserRound } from "lucide-react";
+import { ArrowLeft, ChartNoAxesColumn, Flag, HeartPulse, House, PenLine, Plus, UserRound, WalletCards } from "lucide-react";
 import { Toaster } from "sonner";
 import { useGoalStore } from "@/lib/store";
 import { tickReminders } from "@/lib/reminders";
 import { registerServiceWorker } from "@/lib/pwa";
-import { initCloudSync } from "@/lib/sync";
+import { initCloudSync, teardownCloudSync } from "@/lib/sync";
 import { useAccountSession } from "@/lib/use-account";
 import { WelcomePage } from "@/components/welcome-page";
 import { GoalComposer, SettingsSheet } from "@/components/composer";
@@ -17,6 +17,8 @@ const NAV = [
   { to: "/goals", label: "Marks", icon: Flag, exact: false },
   { to: "/board", label: "Board", icon: PenLine, exact: false },
   { to: "/insights", label: "Pulse", icon: ChartNoAxesColumn, exact: false },
+  { to: "/wellness", label: "Wellness", icon: HeartPulse, exact: false },
+  { to: "/finance", label: "Finance", icon: WalletCards, exact: false },
   { to: "/account", label: "Account", icon: UserRound, exact: false },
 ] as const;
 
@@ -43,7 +45,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         window.clearTimeout(fallback);
         fallback = 0;
       }
-      useGoalStore.getState().ensureSeeded();
+      useGoalStore.getState().ensureInitialized();
       tickReminders();
     };
 
@@ -68,7 +70,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (user) {
       void initCloudSync();
+      return;
     }
+    void teardownCloudSync();
   }, [user]);
 
   useEffect(() => {
@@ -102,7 +106,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center bg-background text-foreground">
         {toaster}
-        <p className="font-display text-2xl italic tracking-tight">Waymark</p>
+        <p className="font-display text-2xl italic tracking-tight">Waymaker</p>
         <p className="mt-2 text-xs text-muted-foreground">Loading your workspace...</p>
       </div>
     );
@@ -120,10 +124,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                 className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground"
               >
                 <ArrowLeft className="size-3.5" />
-                <span>Back to Waymark</span>
+                <span>Back to Waymaker</span>
               </Link>
               <Link to="/" className="font-display text-lg font-medium tracking-tight italic">
-                Waymark
+                Waymaker
               </Link>
             </div>
           </header>
@@ -147,7 +151,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <aside className="hidden md:flex md:w-56 md:shrink-0 md:flex-col md:border-r md:border-border md:pt-[max(1.5rem,env(safe-area-inset-top))]">
           <div className="px-5 pb-6">
             <Link to="/" className="font-display text-2xl tracking-tight italic">
-              Waymark
+              Waymaker
             </Link>
             <p className="mt-1 text-xs text-muted-foreground">Mark the path. Walk it.</p>
           </div>
@@ -188,7 +192,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {!isBoard ? (
             <header className="flex items-center justify-between gap-3 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 md:hidden">
               <Link to="/" className="font-display text-xl tracking-tight italic">
-                Waymark
+                Waymaker
               </Link>
               <div className="flex items-center gap-1">
                 <Button size="icon-sm" variant="ghost" aria-label="You" onClick={() => setSettings(true)}>

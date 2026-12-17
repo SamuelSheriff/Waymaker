@@ -15,6 +15,7 @@ function LoginPage() {
   const navigate = useNavigate();
   const setName = useGoalStore((s) => s.setName);
   const setProfile = useGoalStore((s) => s.setProfile);
+  const switchAccountWorkspace = useGoalStore((s) => s.switchAccountWorkspace);
 
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -40,6 +41,7 @@ function LoginPage() {
       }
 
       if (res.user) {
+        switchAccountWorkspace(res.user.id);
         setName(res.user.username);
         setProfile({ userId: res.user.id });
         void resyncCloud();
@@ -56,7 +58,7 @@ function LoginPage() {
       <header className="space-y-1">
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sage">
           <KeyRound className="size-3.5" />
-          <span>Waymark Account</span>
+          <span>Waymaker Account</span>
         </div>
         <h1 className="font-display text-3xl font-medium tracking-tight italic">Sign in</h1>
         <p className="text-sm text-muted-foreground">
@@ -123,7 +125,7 @@ function LoginPage() {
 
       <div className="flex flex-col gap-2 text-center text-xs text-muted-foreground">
         <p>
-          New to Waymark?{" "}
+          New to Waymaker?{" "}
           <Link to="/register" className="font-medium text-foreground underline underline-offset-4 hover:text-sage">
             Create an account
           </Link>

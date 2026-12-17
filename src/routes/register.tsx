@@ -3,7 +3,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Eye, EyeOff, Sparkles, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { signUpWithAccount } from "@/lib/supabase";
-import { resyncCloud } from "@/lib/sync";
+import { resyncCloud, teardownCloudSync } from "@/lib/sync";
 import { useGoalStore } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -41,6 +41,9 @@ function RegisterPage() {
         return;
       }
 
+      // New account should start clean locally. Tear down any active sync first
+      // so this local reset cannot be interpreted as deletions to push.
+      await teardownCloudSync();
       useGoalStore.getState().clearAllData();
       setName(username.trim());
       if (res.user) {
@@ -69,7 +72,7 @@ function RegisterPage() {
         </div>
         <h1 className="font-display text-3xl font-medium tracking-tight italic">Create account</h1>
         <p className="text-sm text-muted-foreground">
-          Choose a username and password to back up and verify your Waymark profile.
+          Choose a username and password to back up and verify your Waymaker profile.
         </p>
       </header>
 

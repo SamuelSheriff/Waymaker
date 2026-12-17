@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useCallback, useState, useEffect, useRef } from "react";
 import { Play, Pause, RotateCcw, Volume2, VolumeX, Sparkles, X, Minimize2, Maximize2 } from "lucide-react";
 
 interface FocusTimerProps {
@@ -23,7 +23,7 @@ export function FocusTimer({ initialTitle, onClose, className = "" }: FocusTimer
   }, [initialTitle]);
 
   // Audio chime using Web Audio API (zero external assets needed)
-  const playChime = () => {
+  const playChime = useCallback(() => {
     if (!soundEnabled) return;
     try {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -50,7 +50,7 @@ export function FocusTimer({ initialTitle, onClose, className = "" }: FocusTimer
     } catch {
       // AudioContext unavailable or restricted
     }
-  };
+  }, [soundEnabled]);
 
   useEffect(() => {
     if (isRunning) {
@@ -78,7 +78,7 @@ export function FocusTimer({ initialTitle, onClose, className = "" }: FocusTimer
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
     };
-  }, [isRunning, soundEnabled, taskName]);
+  }, [isRunning, playChime, taskName]);
 
   const toggleRun = () => {
     // Request notification permission if first time starting

@@ -1,10 +1,15 @@
 import { createClient } from "@supabase/supabase-js";
-import type { Goal, Board, Profile, Sticky, BoardConnection } from "./types";
+import type { Goal, Board, Profile, WellnessState, FinanceState } from "./types";
 import { nid } from "./utils";
 
-export const SUPABASE_URL = "https://whlgohipahpdazdodlwp.supabase.co";
-export const SUPABASE_ANON_KEY =
+const DEFAULT_SUPABASE_URL = "https://whlgohipahpdazdodlwp.supabase.co";
+const DEFAULT_SUPABASE_ANON_KEY =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndobGdvaGlwYWhwZGF6ZG9kbHdwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM2OTI3MjMsImV4cCI6MjA5OTI2ODcyM30.-CPYM8nRRsOnE38GZ7HyUO-iPEVCelfey06sXiUv5_I";
+
+export const SUPABASE_URL =
+  (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() || DEFAULT_SUPABASE_URL;
+export const SUPABASE_ANON_KEY =
+  (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() || DEFAULT_SUPABASE_ANON_KEY;
 
 const CLIENT_ID_KEY = "waymark_client_uuid";
 const LOCAL_AI_KEY = "waymark_local_ai_api_key";
@@ -87,6 +92,10 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
 });
 
 let cachedUserId: string | null = null;
+
+export function clearCachedAuthUser(): void {
+  cachedUserId = null;
+}
 
 /**
  * Initializes and ensures an authenticated session.
@@ -332,8 +341,13 @@ export async function updateAccountPassword(newPassword: string): Promise<{ erro
 }
 
 export async function signOutAccount(): Promise<void> {
-  cachedUserId = null;
-  await supabase.auth.signOut();
+  try {
+    await supabase.auth.signOut();
+  } catch {
+    // ignore
+  } finally {
+    clearCachedAuthUser();
+  }
 }
 
 // Isolated table names to prevent collision with other apps in the same Supabase project
@@ -341,7 +355,93 @@ export const TABLES = {
   GOALS: "waymark_goals",
   BOARDS: "waymark_boards",
   PROFILE: "waymark_profile",
+  WELLNESS: "waymaker_wellness",
+  FINANCE: "waymaker_finance",
 } as const;
+
+export async function fetchWellnessFromCloud(): Promise<WellnessState | null> {
+  try {
+    const { userId, isAccountUser } = await ensureAuthSession();
+    if (!isAccountUser) return null;
+    const { data, error } = await supabase
+      .from(TABLES.WELLNESS)
+      .select("data")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (error) {
+      console.warn("[Supabase] Wellness fetch warning:", error.message);
+      return null;
+    }
+    return data?.data ? (data.data as WellnessState) : null;
+  } catch (err) {
+    console.warn("[Supabase] Wellness fetch exception:", err);
+    return null;
+  }
+}
+
+export async function syncWellnessToCloud(wellness: WellnessState): Promise<boolean> {
+  try {
+    const { userId, clientId, isAccountUser } = await ensureAuthSession();
+    if (!isAccountUser) return true;
+    const { error } = await supabase.from(TABLES.WELLNESS).upsert({
+      id: userId,
+      user_id: userId,
+      client_id: clientId,
+      data: wellness,
+      updated_at: wellness.updatedAt,
+    });
+    if (error) {
+      console.warn("[Supabase] Wellness upsert warning:", error.message);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn("[Supabase] Wellness sync exception:", err);
+    return false;
+  }
+}
+
+export async function fetchFinanceFromCloud(): Promise<FinanceState | null> {
+  try {
+    const { userId, isAccountUser } = await ensureAuthSession();
+    if (!isAccountUser) return null;
+    const { data, error } = await supabase
+      .from(TABLES.FINANCE)
+      .select("data")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (error) {
+      console.warn("[Supabase] Finance fetch warning:", error.message);
+      return null;
+    }
+    return data?.data ? (data.data as FinanceState) : null;
+  } catch (err) {
+    console.warn("[Supabase] Finance fetch exception:", err);
+    return null;
+  }
+}
+
+export async function syncFinanceToCloud(finance: FinanceState): Promise<boolean> {
+  try {
+    const { userId, clientId, isAccountUser } = await ensureAuthSession();
+    if (!isAccountUser) return true;
+    const { error } = await supabase.from(TABLES.FINANCE).upsert({
+      id: userId,
+      user_id: userId,
+      client_id: clientId,
+      data: finance,
+      updated_at: finance.updatedAt,
+    });
+    if (error) {
+      console.warn("[Supabase] Finance upsert warning:", error.message);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn("[Supabase] Finance sync exception:", err);
+    return false;
+  }
+}
 
 export async function fetchGoalsFromCloud(): Promise<Goal[] | null> {
   try {
@@ -388,8 +488,8 @@ export async function fetchGoalsFromCloud(): Promise<Goal[] | null> {
   }
 }
 
-export async function syncGoalsBatch(goals: Goal[]): Promise<void> {
-  if (goals.length === 0) return;
+export async function syncGoalsBatch(goals: Goal[]): Promise<boolean> {
+  if (goals.length === 0) return true;
   try {
     const { userId, clientId } = await ensureAuthSession();
     const payload = goals.map((goal) => ({
@@ -420,22 +520,31 @@ export async function syncGoalsBatch(goals: Goal[]): Promise<void> {
     const { error } = await supabase.from(TABLES.GOALS).upsert(payload);
     if (error) {
       console.warn("[Supabase] Goals batch upsert warning:", error.message);
+      return false;
     }
+    return true;
   } catch (err) {
     console.warn("[Supabase] Goals batch sync exception:", err);
+    return false;
   }
 }
 
-export async function deleteGoalFromCloud(id: string): Promise<void> {
+export async function deleteGoalFromCloud(id: string): Promise<boolean> {
   try {
     const { userId, clientId } = await ensureAuthSession();
-    await supabase
+    const { error } = await supabase
       .from(TABLES.GOALS)
       .delete()
       .eq("id", id)
       .or(`client_id.eq.${clientId},user_id.eq.${userId}`);
+    if (error) {
+      console.warn("[Supabase] Goal delete warning:", error.message);
+      return false;
+    }
+    return true;
   } catch (err) {
     console.warn("[Supabase] Goal delete exception:", err);
+    return false;
   }
 }
 
@@ -469,8 +578,8 @@ export async function fetchBoardsFromCloud(): Promise<Board[] | null> {
   }
 }
 
-export async function syncBoardsBatch(boards: Board[]): Promise<void> {
-  if (boards.length === 0) return;
+export async function syncBoardsBatch(boards: Board[]): Promise<boolean> {
+  if (boards.length === 0) return true;
   try {
     const { userId, clientId } = await ensureAuthSession();
     const payload = boards.map((board) => ({
@@ -488,22 +597,65 @@ export async function syncBoardsBatch(boards: Board[]): Promise<void> {
     const { error } = await supabase.from(TABLES.BOARDS).upsert(payload);
     if (error) {
       console.warn("[Supabase] Boards batch upsert warning:", error.message);
+      return false;
     }
+    return true;
   } catch (err) {
     console.warn("[Supabase] Boards batch sync exception:", err);
+    return false;
   }
 }
 
-export async function deleteBoardFromCloud(id: string): Promise<void> {
+export async function deleteBoardFromCloud(id: string): Promise<boolean> {
   try {
     const { userId, clientId } = await ensureAuthSession();
-    await supabase
+    const { error } = await supabase
       .from(TABLES.BOARDS)
       .delete()
       .eq("id", id)
       .or(`client_id.eq.${clientId},user_id.eq.${userId}`);
+    if (error) {
+      console.warn("[Supabase] Board delete warning:", error.message);
+      return false;
+    }
+    return true;
   } catch (err) {
     console.warn("[Supabase] Board delete exception:", err);
+    return false;
+  }
+}
+
+export async function deleteAllCloudData(): Promise<boolean> {
+  try {
+    const { userId, clientId, isAccountUser } = await ensureAuthSession();
+    const ownership = isAccountUser
+      ? `user_id.eq.${userId}`
+      : `client_id.eq.${clientId},user_id.eq.${userId}`;
+
+    const [goalsResult, boardsResult, profileResult, wellnessResult, financeResult] = await Promise.all([
+      supabase.from(TABLES.GOALS).delete().or(ownership),
+      supabase.from(TABLES.BOARDS).delete().or(ownership),
+      supabase.from(TABLES.PROFILE).delete().or(
+        isAccountUser ? `user_id.eq.${userId}` : `id.eq.${clientId},user_id.eq.${userId}`,
+      ),
+      supabase.from(TABLES.WELLNESS).delete().eq("user_id", userId),
+      supabase.from(TABLES.FINANCE).delete().eq("user_id", userId),
+    ]);
+
+    const error =
+      goalsResult.error ??
+      boardsResult.error ??
+      profileResult.error ??
+      wellnessResult.error ??
+      financeResult.error;
+    if (error) {
+      console.warn("[Supabase] Workspace clear warning:", error.message);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn("[Supabase] Workspace clear exception:", err);
+    return false;
   }
 }
 

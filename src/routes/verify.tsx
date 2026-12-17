@@ -28,6 +28,7 @@ function VerifyPage() {
   const navigate = useNavigate();
   const setName = useGoalStore((s) => s.setName);
   const setProfile = useGoalStore((s) => s.setProfile);
+  const switchAccountWorkspace = useGoalStore((s) => s.switchAccountWorkspace);
 
   const [email, setEmail] = useState(initialEmail ?? "");
   const [code, setCode] = useState("");
@@ -43,6 +44,7 @@ function VerifyPage() {
     const markVerified = (u: { id: string; username: string; emailVerified: boolean } | null) => {
       if (!active || !u || !u.emailVerified) return;
       setVerified(true);
+      switchAccountWorkspace(u.id);
       setName(u.username);
       setProfile({ userId: u.id });
       void resyncCloud();
@@ -58,7 +60,7 @@ function VerifyPage() {
       active = false;
       sub.subscription.unsubscribe();
     };
-  }, [setName, setProfile]);
+  }, [setName, setProfile, switchAccountWorkspace]);
 
   async function handleVerify(e: FormEvent) {
     e.preventDefault();
@@ -72,6 +74,7 @@ function VerifyPage() {
       }
       setVerified(true);
       if (res.user) {
+        switchAccountWorkspace(res.user.id);
         setName(res.user.username);
         setProfile({ userId: res.user.id });
       }
@@ -140,7 +143,7 @@ function VerifyPage() {
           <CheckCircle2 className="size-10 text-sage mx-auto" />
           <h2 className="font-display text-xl font-medium">Account verified</h2>
           <p className="text-xs text-muted-foreground">
-            Your Waymark account is verified and synced across your devices.
+            Your Waymaker account is verified and synced across your devices.
           </p>
           <Button asChild className="w-full">
             <Link to="/account">Go to Account</Link>

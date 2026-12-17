@@ -4,8 +4,8 @@ import { format } from "date-fns";
 import { Bell, Check, ChevronRight, Moon, PenLine, Shield, Sparkles, Sun, Sunrise, Zap } from "lucide-react";
 import { useGoalStore } from "@/lib/store";
 import { greetingFor, progressOf } from "@/lib/format";
-import { KIND_META, type HabitTimeOfDay } from "@/lib/types";
-import { habitStreakInfo, loggedToday, nextMilestone } from "@/lib/stats";
+import { type HabitTimeOfDay } from "@/lib/types";
+import { habitStreakInfo, nextMilestone } from "@/lib/stats";
 import { calculateMomentum } from "@/lib/intelligence";
 import { GoalCard } from "@/components/goal-card";
 import { ProgressRing } from "@/components/progress-ring";
@@ -25,7 +25,7 @@ function Home() {
   const setName = useGoalStore((s) => s.setName);
   const logProgress = useGoalStore((s) => s.logProgress);
   const toggleMilestone = useGoalStore((s) => s.toggleMilestone);
-  const useStreakShield = useGoalStore((s) => s.useStreakShield);
+  const applyStreakShield = useGoalStore((s) => s.useStreakShield);
   const [logGoal, setLogGoal] = useState<Goal | null>(null);
 
   const currentHour = new Date().getHours();
@@ -248,7 +248,7 @@ function Home() {
                         variant="ghost"
                         className="h-8 px-2 text-xs text-amber-500 hover:text-amber-400 hover:bg-amber-500/10 gap-1"
                         onClick={() => {
-                          useStreakShield(g.id);
+                          applyStreakShield(g.id);
                           toast(`Streak shield deployed for "${g.title}"! Rest easy today.`);
                         }}
                         title="Use Streak Freeze Shield (for rest, travel, or recovery)"

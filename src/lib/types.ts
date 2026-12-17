@@ -131,6 +131,83 @@ export interface Profile {
   aiProvider?: "offline" | "gemini" | "openai" | "groq";
 }
 
+export interface WellnessIntention {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
+export interface WellnessEntry {
+  date: string;
+  value: number;
+  note?: string;
+}
+
+export interface WellnessState {
+  water: number;
+  waterGoal: number;
+  sleep: number;
+  sleepGoal: number;
+  steps: number;
+  stepsGoal: number;
+  mood: string;
+  journal: string;
+  intentions: WellnessIntention[];
+  waterEntries: WellnessEntry[];
+  sleepEntries: WellnessEntry[];
+  stepsEntries: WellnessEntry[];
+  updatedAt: string;
+}
+
+export interface FinanceAsset {
+  id: string;
+  name: string;
+  category: "Cash" | "Crypto" | "Stocks" | "Real Estate" | "Other";
+  quantity: number;
+  unitValue: number;
+  updatedAt: string;
+}
+
+export interface FinanceLiability {
+  id: string;
+  name: string;
+  category: "Credit Card" | "Loan" | "Mortgage" | "Other";
+  balance: number;
+  updatedAt: string;
+}
+
+export interface FinanceTransaction {
+  id: string;
+  date: string;
+  type: "in" | "out";
+  amount: number;
+  category: string;
+  note: string;
+  updatedAt: string;
+}
+
+export interface FinanceBudget {
+  id: string;
+  category: string;
+  limit: number;
+  updatedAt: string;
+}
+
+export interface FinanceSnapshot {
+  date: string;
+  netWorth: number;
+}
+
+export interface FinanceState {
+  currency: "KES" | "USD";
+  assets: FinanceAsset[];
+  liabilities: FinanceLiability[];
+  transactions: FinanceTransaction[];
+  budgets: FinanceBudget[];
+  history: FinanceSnapshot[];
+  updatedAt: string;
+}
+
 export const KIND_META: Record<
   GoalKind,
   { label: string; hint: string; defaultUnit: string; defaultTarget: number }

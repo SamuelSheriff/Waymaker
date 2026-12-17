@@ -70,9 +70,9 @@ export function tickReminders(): void {
     markReminderFired(goal.id, today);
 
     if ("Notification" in window && Notification.permission === "granted") {
-      void sendNotification("Waymark", {
+      void sendNotification("Waymaker", {
         body,
-        tag: `waymark-${goal.id}`,
+        tag: `waymaker-${goal.id}`,
         icon: "/icon-192.png",
         badge: "/favicon.svg",
       });

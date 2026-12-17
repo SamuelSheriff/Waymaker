@@ -7,7 +7,7 @@ import { GOAL_CATEGORIES, KIND_META, WEEKDAYS } from "@/lib/types";
 import { defaultDraft, newReminder, useGoalStore, type GoalDraft } from "@/lib/store";
 import { ensureNotifyPermission, sendNotification } from "@/lib/reminders";
 import { generateIntelligentPlan } from "@/lib/intelligence";
-import { getLocalAIKey, setLocalAIKey } from "@/lib/supabase";
+import { deleteAllCloudData, getLocalAIKey, setLocalAIKey } from "@/lib/supabase";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -680,7 +680,7 @@ export function SettingsSheet({
   const setProfile = useGoalStore((s) => s.setProfile);
   const exportSnapshot = useGoalStore((s) => s.exportSnapshot);
   const importSnapshot = useGoalStore((s) => s.importSnapshot);
-  const resetToSeed = useGoalStore((s) => s.resetToSeed);
+  const loadDemoData = useGoalStore((s) => s.loadDemoData);
   const clearAllData = useGoalStore((s) => s.clearAllData);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -689,7 +689,7 @@ export function SettingsSheet({
   const [provider, setProvider] = useState<"offline" | "gemini" | "openai" | "groq">(
     profile.aiProvider || "offline",
   );
-  const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmDemo, setConfirmDemo] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
 
   useEffect(() => {
@@ -741,6 +741,20 @@ export function SettingsSheet({
       }
     };
     reader.readAsText(file);
+  }
+
+  async function clearWorkspace() {
+    if (profile.userId) {
+      const deleted = await deleteAllCloudData();
+      if (!deleted) {
+        toast("Cloud data could not be cleared. Try again after checking your connection.");
+        return;
+      }
+    }
+    clearAllData();
+    setConfirmClear(false);
+    onOpenChange(false);
+    toast("All records cleared");
   }
 
   return (
@@ -903,7 +917,7 @@ export function SettingsSheet({
               <button
                 type="button"
                 className="text-right text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-                onClick={() => setConfirmReset(true)}
+                onClick={() => setConfirmDemo(true)}
               >
                 Load sample marks
               </button>
@@ -917,12 +931,12 @@ export function SettingsSheet({
         </DrawerContent>
       </Drawer>
 
-      <AlertDialog open={confirmReset} onOpenChange={setConfirmReset}>
+      <AlertDialog open={confirmDemo} onOpenChange={setConfirmDemo}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Reset everything to samples?</AlertDialogTitle>
+            <AlertDialogTitle>Load sample marks?</AlertDialogTitle>
             <AlertDialogDescription>
-              Your local marks, logs, and boards will be reset. Download a backup first if you wish to keep them.
+              This replaces your current local marks and boards with sample data. Download a backup first if you want to keep what you have.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -930,13 +944,13 @@ export function SettingsSheet({
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground"
               onClick={() => {
-                resetToSeed();
-                setConfirmReset(false);
+                loadDemoData();
+                setConfirmDemo(false);
                 onOpenChange(false);
-                toast("Sample marks restored");
+                toast("Sample marks loaded");
               }}
             >
-              Reset to samples
+              Load samples
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -954,10 +968,7 @@ export function SettingsSheet({
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground"
               onClick={() => {
-                clearAllData();
-                setConfirmClear(false);
-                onOpenChange(false);
-                toast("All records cleared");
+                void clearWorkspace();
               }}
             >
               Clear everything

@@ -4,7 +4,7 @@ import { PreviewHostBridge } from "@/components/preview-host-bridge";
 import { AppShell } from "@/components/app-shell";
 import appCss from "../styles.css?url";
 
-const APP_NAME = "Waymark";
+const APP_NAME = "Waymaker";
 
 export const Route = createRootRoute({
   head: () => ({

@@ -12,11 +12,13 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccountRouteImport } from './routes/account'
 import { Route as BoardRouteImport } from './routes/board'
+import { Route as FinanceRouteImport } from './routes/finance'
 import { Route as GoalsRouteImport } from './routes/goals'
 import { Route as InsightsRouteImport } from './routes/insights'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as VerifyRouteImport } from './routes/verify'
+import { Route as WellnessRouteImport } from './routes/wellness'
 import { Route as GoalsIndexRouteImport } from './routes/goals.index'
 import { Route as GoalsGoalIdRouteImport } from './routes/goals.$goalId'
 
@@ -33,6 +35,11 @@ const AccountRoute = AccountRouteImport.update({
 const BoardRoute = BoardRouteImport.update({
   id: '/board',
   path: '/board',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FinanceRoute = FinanceRouteImport.update({
+  id: '/finance',
+  path: '/finance',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GoalsRoute = GoalsRouteImport.update({
@@ -60,6 +67,11 @@ const VerifyRoute = VerifyRouteImport.update({
   path: '/verify',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WellnessRoute = WellnessRouteImport.update({
+  id: '/wellness',
+  path: '/wellness',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const GoalsIndexRoute = GoalsIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -75,11 +87,13 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
   '/board': typeof BoardRoute
+  '/finance': typeof FinanceRoute
   '/goals': typeof GoalsRouteWithChildren
   '/insights': typeof InsightsRoute
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
   '/verify': typeof VerifyRoute
+  '/wellness': typeof WellnessRoute
   '/goals/$goalId': typeof GoalsGoalIdRoute
   '/goals/': typeof GoalsIndexRoute
 }
@@ -87,10 +101,12 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
   '/board': typeof BoardRoute
+  '/finance': typeof FinanceRoute
   '/insights': typeof InsightsRoute
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
   '/verify': typeof VerifyRoute
+  '/wellness': typeof WellnessRoute
   '/goals/$goalId': typeof GoalsGoalIdRoute
   '/goals': typeof GoalsIndexRoute
 }
@@ -99,11 +115,13 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
   '/board': typeof BoardRoute
+  '/finance': typeof FinanceRoute
   '/goals': typeof GoalsRouteWithChildren
   '/insights': typeof InsightsRoute
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
   '/verify': typeof VerifyRoute
+  '/wellness': typeof WellnessRoute
   '/goals/$goalId': typeof GoalsGoalIdRoute
   '/goals/': typeof GoalsIndexRoute
 }
@@ -113,11 +131,13 @@ export interface FileRouteTypes {
     | '/'
     | '/account'
     | '/board'
+    | '/finance'
     | '/goals'
     | '/insights'
     | '/login'
     | '/register'
     | '/verify'
+    | '/wellness'
     | '/goals/$goalId'
     | '/goals/'
   fileRoutesByTo: FileRoutesByTo
@@ -125,10 +145,12 @@ export interface FileRouteTypes {
     | '/'
     | '/account'
     | '/board'
+    | '/finance'
     | '/insights'
     | '/login'
     | '/register'
     | '/verify'
+    | '/wellness'
     | '/goals/$goalId'
     | '/goals'
   id:
@@ -136,11 +158,13 @@ export interface FileRouteTypes {
     | '/'
     | '/account'
     | '/board'
+    | '/finance'
     | '/goals'
     | '/insights'
     | '/login'
     | '/register'
     | '/verify'
+    | '/wellness'
     | '/goals/$goalId'
     | '/goals/'
   fileRoutesById: FileRoutesById
@@ -149,11 +173,13 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccountRoute: typeof AccountRoute
   BoardRoute: typeof BoardRoute
+  FinanceRoute: typeof FinanceRoute
   GoalsRoute: typeof GoalsRouteWithChildren
   InsightsRoute: typeof InsightsRoute
   LoginRoute: typeof LoginRoute
   RegisterRoute: typeof RegisterRoute
   VerifyRoute: typeof VerifyRoute
+  WellnessRoute: typeof WellnessRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -177,6 +203,13 @@ declare module '@tanstack/react-router' {
       path: '/board'
       fullPath: '/board'
       preLoaderRoute: typeof BoardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/finance': {
+      id: '/finance'
+      path: '/finance'
+      fullPath: '/finance'
+      preLoaderRoute: typeof FinanceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/goals': {
@@ -214,6 +247,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof VerifyRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/wellness': {
+      id: '/wellness'
+      path: '/wellness'
+      fullPath: '/wellness'
+      preLoaderRoute: typeof WellnessRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/goals/': {
       id: '/goals/'
       path: '/'
@@ -247,11 +287,13 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccountRoute: AccountRoute,
   BoardRoute: BoardRoute,
+  FinanceRoute: FinanceRoute,
   GoalsRoute: GoalsRouteWithChildren,
   InsightsRoute: InsightsRoute,
   LoginRoute: LoginRoute,
   RegisterRoute: RegisterRoute,
   VerifyRoute: VerifyRoute,
+  WellnessRoute: WellnessRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

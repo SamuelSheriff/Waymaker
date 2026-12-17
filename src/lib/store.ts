@@ -11,6 +11,8 @@ import type {
   BoardConnection,
   Milestone,
   Profile,
+  WellnessState,
+  FinanceState,
   HabitDifficulty,
   HabitTimeOfDay,
 } from "./types";
@@ -38,11 +40,13 @@ export interface GoalDraft {
 }
 
 export interface WaymarkSnapshot {
-  v: 2;
+  v: 3;
   profile: Profile;
   goals: Goal[];
   boards: Board[];
   lastBoardId: string;
+  wellness: WellnessState;
+  finance: FinanceState;
 }
 
 interface GoalState {
@@ -51,11 +55,14 @@ interface GoalState {
   goals: Goal[];
   boards: Board[];
   lastBoardId: string;
+  wellness: WellnessState;
+  finance: FinanceState;
   hydrateReady: boolean;
   setHydrateReady: (v: boolean) => void;
-  ensureSeeded: () => void;
-  resetToSeed: () => void;
+  ensureInitialized: () => void;
+  loadDemoData: () => void;
   clearAllData: () => void;
+  switchAccountWorkspace: (userId: string) => void;
   setName: (name: string) => void;
   setProfile: (profile: Partial<Profile>) => void;
   addGoal: (draft: GoalDraft) => string;
@@ -108,6 +115,8 @@ interface GoalState {
   renameBoard: (boardId: string, title: string) => void;
   clearBoard: (boardId: string) => void;
   deleteBoard: (boardId: string) => void;
+  setWellness: (patch: Partial<WellnessState>) => void;
+  setFinance: (patch: Partial<FinanceState>) => void;
   exportSnapshot: () => WaymarkSnapshot;
   importSnapshot: (data: unknown) => boolean;
 }
@@ -130,6 +139,32 @@ const EMPTY_INBOX: Board = {
   updatedAt: new Date(0).toISOString(),
 };
 
+const EMPTY_WELLNESS: WellnessState = {
+  water: 0,
+  waterGoal: 2500,
+  sleep: 0,
+  sleepGoal: 8,
+  steps: 0,
+  stepsGoal: 10000,
+  mood: "",
+  journal: "",
+  intentions: [],
+  waterEntries: [],
+  sleepEntries: [],
+  stepsEntries: [],
+  updatedAt: new Date(0).toISOString(),
+};
+
+const EMPTY_FINANCE: FinanceState = {
+  currency: "KES",
+  assets: [],
+  liabilities: [],
+  transactions: [],
+  budgets: [],
+  history: [],
+  updatedAt: new Date(0).toISOString(),
+};
+
 function syncProjectCurrent(goal: Goal): Goal {
   if (goal.kind !== "project" || goal.milestones.length === 0) return goal;
   const current = goal.milestones.filter((m) => m.done).length;
@@ -144,11 +179,35 @@ function syncProjectCurrent(goal: Goal): Goal {
 }
 
 function isGoalArray(v: unknown): v is Goal[] {
-  return Array.isArray(v);
+  return Array.isArray(v) && v.every((goal) => {
+    if (!goal || typeof goal !== "object") return false;
+    const g = goal as Record<string, unknown>;
+    return (
+      typeof g.id === "string" &&
+      typeof g.title === "string" &&
+      typeof g.kind === "string" &&
+      typeof g.status === "string" &&
+      typeof g.target === "number" &&
+      typeof g.current === "number" &&
+      typeof g.createdAt === "string" &&
+      Array.isArray(g.milestones) &&
+      Array.isArray(g.checkIns)
+    );
+  });
 }
 
 function isBoardArray(v: unknown): v is Board[] {
-  return Array.isArray(v);
+  return Array.isArray(v) && v.every((board) => {
+    if (!board || typeof board !== "object") return false;
+    const b = board as Record<string, unknown>;
+    return (
+      typeof b.id === "string" &&
+      typeof b.title === "string" &&
+      Array.isArray(b.strokes) &&
+      Array.isArray(b.stickies) &&
+      (b.connections === undefined || Array.isArray(b.connections))
+    );
+  });
 }
 
 function repairBoards(boards: Board[], lastBoardId: string): { boards: Board[]; lastBoardId: string } {
@@ -175,19 +234,28 @@ export const useGoalStore = create<GoalState>()(
       hasInitialized: false,
       hydrateReady: true,
       profile: { name: "", aiProvider: "offline" },
-      goals: SEED_GOALS,
-      boards: SEED_BOARDS,
+      goals: [],
+      boards: [{ ...EMPTY_INBOX }],
       lastBoardId: INBOX_BOARD_ID,
+      wellness: EMPTY_WELLNESS,
+      finance: EMPTY_FINANCE,
       setHydrateReady: (v) => set({ hydrateReady: v }),
-      ensureSeeded: () => {
+      ensureInitialized: () => {
         if (!useGoalStore.persist.hasHydrated()) return;
         const state = get();
         if (!state.hasInitialized) {
+          // Fresh install: start empty. Demo data is opt-in to avoid leaking
+          // sample content into a real account on first cloud sync.
           set({
             hasInitialized: true,
             hydrateReady: true,
-            goals: state.goals.length > 0 ? state.goals : SEED_GOALS,
-            boards: state.boards.length > 0 ? state.boards : SEED_BOARDS,
+            goals: Array.isArray(state.goals) ? state.goals : [],
+            wellness: state.wellness ?? EMPTY_WELLNESS,
+            finance: state.finance ?? EMPTY_FINANCE,
+            boards: repairBoards(
+              Array.isArray(state.boards) && state.boards.length > 0 ? state.boards : [EMPTY_INBOX],
+              state.lastBoardId || INBOX_BOARD_ID,
+            ).boards,
             lastBoardId: state.lastBoardId || INBOX_BOARD_ID,
           });
           return;
@@ -197,9 +265,11 @@ export const useGoalStore = create<GoalState>()(
           hydrateReady: true,
           boards: repaired.boards,
           lastBoardId: repaired.lastBoardId,
+          wellness: state.wellness ?? EMPTY_WELLNESS,
+          finance: state.finance ?? EMPTY_FINANCE,
         });
       },
-      resetToSeed: () =>
+      loadDemoData: () =>
         set({
           hasInitialized: true,
           hydrateReady: true,
@@ -214,9 +284,49 @@ export const useGoalStore = create<GoalState>()(
           goals: [],
           boards: [{ ...EMPTY_INBOX, updatedAt: new Date().toISOString() }],
           lastBoardId: INBOX_BOARD_ID,
+          wellness: EMPTY_WELLNESS,
+          finance: EMPTY_FINANCE,
+        }),
+      switchAccountWorkspace: (userId) =>
+        set((state) => {
+          const currentOwner = state.profile.userId;
+          if (currentOwner === userId) return state;
+
+          if (currentOwner) {
+            return {
+              hasInitialized: true,
+              hydrateReady: true,
+              profile: { ...state.profile, userId },
+              goals: [],
+              boards: [{ ...EMPTY_INBOX, updatedAt: new Date().toISOString() }],
+              lastBoardId: INBOX_BOARD_ID,
+              wellness: EMPTY_WELLNESS,
+              finance: EMPTY_FINANCE,
+            };
+          }
+
+          return {
+            profile: { ...state.profile, userId },
+          };
         }),
       setName: (name) => set((s) => ({ profile: { ...s.profile, name } })),
       setProfile: (patch) => set((s) => ({ profile: { ...s.profile, ...patch } })),
+      setWellness: (patch) =>
+        set((s) => ({
+          wellness: {
+            ...s.wellness,
+            ...patch,
+            updatedAt: new Date().toISOString(),
+          },
+        })),
+      setFinance: (patch) =>
+        set((s) => ({
+          finance: {
+            ...s.finance,
+            ...patch,
+            updatedAt: new Date().toISOString(),
+          },
+        })),
       addGoal: (draft) => {
         const id = nid();
         const kindMeta = KIND_META[draft.kind];
@@ -320,7 +430,7 @@ export const useGoalStore = create<GoalState>()(
 
             // Behavioral Streak Shield: auto-freeze yesterday if missed but streak is maintained
             let streakShields = g.streakShields ?? (g.kind === "habit" ? 2 : 0);
-            let shieldUsedDates = g.shieldUsedDates ? [...g.shieldUsedDates] : [];
+            const shieldUsedDates = g.shieldUsedDates ? [...g.shieldUsedDates] : [];
 
             if (g.kind === "habit" && streakShields > 0) {
               const yesterdayCursor = new Date();
@@ -620,8 +730,8 @@ export const useGoalStore = create<GoalState>()(
         });
       },
       exportSnapshot: () => {
-        const { profile, goals, boards, lastBoardId } = get();
-        return { v: 2, profile, goals, boards, lastBoardId };
+        const { profile, goals, boards, lastBoardId, wellness, finance } = get();
+        return { v: 3, profile, goals, boards, lastBoardId, wellness, finance };
       },
       importSnapshot: (data) => {
         if (!isSnapshot(data)) return false;
@@ -647,6 +757,8 @@ export const useGoalStore = create<GoalState>()(
           goals: data.goals,
           boards: repaired.boards,
           lastBoardId: repaired.lastBoardId,
+          wellness: data.wellness ?? EMPTY_WELLNESS,
+          finance: data.finance ?? EMPTY_FINANCE,
         });
         return true;
       },
@@ -670,6 +782,8 @@ export const useGoalStore = create<GoalState>()(
         goals: s.goals,
         boards: s.boards,
         lastBoardId: s.lastBoardId,
+        wellness: s.wellness,
+        finance: s.finance,
       }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<GoalState>;
@@ -682,6 +796,8 @@ export const useGoalStore = create<GoalState>()(
           boards,
           lastBoardId: typeof p.lastBoardId === "string" ? p.lastBoardId : current.lastBoardId,
           profile: p.profile ?? current.profile,
+          wellness: p.wellness ?? current.wellness,
+          finance: p.finance ?? current.finance,
           hydrateReady: true,
         };
       },

@@ -1,8 +1,6 @@
 import type {
   Goal,
   GoalKind,
-  GoalDraft,
-  Milestone,
   Sticky,
   BoardConnection,
   BoardNodeKind,
@@ -236,8 +234,6 @@ export function calculateMomentum(goals: Goal[]): MomentumInsight {
   const now = new Date();
   const twoWeeksAgo = subDays(now, 14);
 
-  let recentCheckInCount = 0;
-  let activeHabitStreaks = 0;
   let completedMilestones = 0;
   let totalMilestones = 0;
 
@@ -256,14 +252,12 @@ export function calculateMomentum(goals: Goal[]): MomentumInsight {
     for (const c of g.checkIns) {
       const d = parseISO(c.at);
       if (!Number.isNaN(d.getTime()) && d >= twoWeeksAgo) {
-        recentCheckInCount++;
         weightedCheckInScore += 4 * mult;
         momentumXp += Math.round(15 * mult);
       }
     }
     if (g.kind === "habit") {
       const s = habitStreak(g);
-      activeHabitStreaks += s;
       weightedStreakScore += s * 5 * mult;
       momentumXp += Math.round(s * 10 * mult);
     }
@@ -519,7 +513,7 @@ export function populateGoalBoard(goal: Goal): {
   // 3. Milestones or steps
   let lastNodeId = goalNodeId;
   const startX = 310;
-  let startY = 170;
+  const startY = 170;
 
   if (goal.milestones.length > 0) {
     goal.milestones.forEach((m, idx) => {

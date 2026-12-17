@@ -7,8 +7,15 @@ import {
   signOutAccount,
   updateAccountPassword,
   type AccountUser,
+  deleteAllCloudData,
 } from "@/lib/supabase";
-import { resyncCloud } from "@/lib/sync";
+import {
+  getCloudSyncStatus,
+  resyncCloud,
+  subscribeCloudSyncStatus,
+  teardownCloudSync,
+  type CloudSyncStatus,
+} from "@/lib/sync";
 import { useGoalStore } from "@/lib/store";
 import {
   AlertDialog,
@@ -34,12 +41,14 @@ function AccountPage() {
   const boardsCount = useGoalStore((s) => s.boards.length);
   const clearAllData = useGoalStore((s) => s.clearAllData);
   const setName = useGoalStore((s) => s.setName);
+  const setProfile = useGoalStore((s) => s.setProfile);
 
   const [user, setUser] = useState<AccountUser | null>(null);
   const [checking, setChecking] = useState(true);
   const [newPassword, setNewPassword] = useState("");
   const [updatingPw, setUpdatingPw] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>(getCloudSyncStatus());
 
   useEffect(() => {
     let active = true;
@@ -52,6 +61,8 @@ function AccountPage() {
       active = false;
     };
   }, []);
+
+  useEffect(() => subscribeCloudSyncStatus(setSyncStatus), []);
 
   async function handleUpdatePassword(e: FormEvent) {
     e.preventDefault();
@@ -70,12 +81,26 @@ function AccountPage() {
   }
 
   async function handleSignOut() {
+    // Stop cloud sync before clearing local state so sign-out doesn't
+    // propagate an empty workspace as deletions to the account.
+    await teardownCloudSync();
     await signOutAccount();
-    clearAllData();
+    setProfile({ userId: undefined });
     setName("");
     setUser(null);
     toast("Signed out");
     void navigate({ to: "/login" });
+  }
+
+  async function handleClearAll() {
+    const deleted = await deleteAllCloudData();
+    if (!deleted) {
+      toast("Cloud data could not be cleared. Try again after checking your connection.");
+      return;
+    }
+    clearAllData();
+    setConfirmClear(false);
+    toast("Workspace cleared — ready for a fresh start");
   }
 
   return (
@@ -134,7 +159,11 @@ function AccountPage() {
               <div className="flex items-center gap-2 text-muted-foreground">
                 <Cloud className="size-4 text-sage" />
                 <span>
-                  Syncing {goalsCount} marks &amp; {boardsCount} boards
+                  {syncStatus === "syncing"
+                    ? `Syncing ${goalsCount} marks & ${boardsCount} boards`
+                    : syncStatus === "offline"
+                      ? "Sync offline — changes stay on this device"
+                      : `${goalsCount} marks & ${boardsCount} boards synced`}
                 </span>
               </div>
               <Button
@@ -142,9 +171,14 @@ function AccountPage() {
                 size="sm"
                 variant="ghost"
                 className="h-7 px-2 text-xs"
-                onClick={() => {
-                  void resyncCloud();
-                  toast("Cloud sync triggered");
+                disabled={syncStatus === "syncing"}
+                onClick={async () => {
+                  await resyncCloud();
+                  toast(
+                    getCloudSyncStatus() === "synced"
+                      ? "Cloud sync complete"
+                      : "Cloud sync unavailable",
+                  );
                 }}
               >
                 Sync now
@@ -212,9 +246,7 @@ function AccountPage() {
                 <AlertDialogAction
                   className="bg-destructive text-destructive-foreground"
                   onClick={() => {
-                    clearAllData();
-                    setConfirmClear(false);
-                    toast("Workspace cleared — ready for a fresh start");
+                    void handleClearAll();
                   }}
                 >
                   Clear everything

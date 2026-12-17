@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-function WaymarkEmblem({ className = "size-7" }: { className?: string }) {
+function WaymakerEmblem({ className = "size-7" }: { className?: string }) {
   return (
     <svg viewBox="0 0 40 40" fill="none" className={className} aria-hidden="true">
       <rect x="2" y="2" width="36" height="36" rx="10" fill="#171714" stroke="#2c2c27" strokeWidth="1.5" />
@@ -78,9 +78,9 @@ export function WelcomePage() {
       <header className="relative z-10 border-b border-border/70 bg-background/80 backdrop-blur-md">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <WaymarkEmblem className="size-8" />
+            <WaymakerEmblem className="size-8" />
             <div>
-              <span className="font-display text-xl font-medium tracking-tight italic">Waymark</span>
+              <span className="font-display text-xl font-medium tracking-tight italic">Waymaker</span>
             </div>
           </div>
 
@@ -116,7 +116,7 @@ export function WelcomePage() {
             </h1>
 
             <p className="text-sm sm:text-base leading-relaxed text-muted-foreground max-w-xl">
-              Waymark brings your <strong className="text-foreground font-medium">daily habits</strong>,{" "}
+              Waymaker brings your <strong className="text-foreground font-medium">daily habits</strong>,{" "}
               <strong className="text-foreground font-medium">savings targets</strong>, and{" "}
               <strong className="text-foreground font-medium">multi-step projects</strong> into one calm workspace—paired
               with an infinite visual board, streak freeze shields, and predictive momentum analytics.
@@ -314,7 +314,7 @@ export function WelcomePage() {
         {/* Feature Pillars */}
         <section className="space-y-6">
           <div className="space-y-2 max-w-xl">
-            <p className="text-xs font-semibold uppercase tracking-wider text-sage">What Waymark Does</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-sage">What Waymaker Does</p>
             <h2 className="font-display text-2xl sm:text-3xl font-medium tracking-tight italic">
               Designed for real human momentum, not brittle checklists.
             </h2>
@@ -396,7 +396,7 @@ export function WelcomePage() {
       </main>
 
       <footer className="relative z-10 border-t border-border/60 py-6 text-center text-xs text-muted-foreground">
-        <p>Waymark · Private goal, habit &amp; visual planning workspace</p>
+        <p>Waymaker · Private goal, habit &amp; visual planning workspace</p>
       </footer>
     </div>
   );

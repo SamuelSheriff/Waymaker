@@ -4,7 +4,6 @@ import {
   ArrowUpRight,
   Check,
   Circle,
-  Copy,
   Diamond,
   Download,
   Eraser,
@@ -14,13 +13,8 @@ import {
   Highlighter,
   Lightbulb,
   LocateFixed,
-  Maximize2,
   MousePointer2,
-  Move,
   PenLine,
-  Plus,
-  RefreshCw,
-  RotateCcw,
   Sparkles,
   Square,
   Star,
@@ -488,7 +482,7 @@ export function Whiteboard({ board }: { board: Board }) {
     setLive(next);
   }
 
-  function onPointerUp(e: PointerEvent<HTMLCanvasElement>) {
+  function onPointerUp() {
     if (isPanningRef.current) {
       isPanningRef.current = false;
       return;
@@ -908,7 +902,6 @@ export function Whiteboard({ board }: { board: Board }) {
 
               // Calculate bezier control curvature
               const dx = x2 - x1;
-              const dy = y2 - y1;
               const cx1 = x1 + dx * 0.4;
               const cy1 = y1;
               const cx2 = x1 + dx * 0.6;

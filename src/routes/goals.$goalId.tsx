@@ -1,9 +1,7 @@
 import { useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
-  ArrowDown,
   ArrowLeft,
-  ArrowUp,
   Bell,
   Check,
   ChevronDown,
@@ -58,7 +56,7 @@ function GoalDetail() {
   const deleteGoal = useGoalStore((s) => s.deleteGoal);
   const undoLastCheckIn = useGoalStore((s) => s.undoLastCheckIn);
   const populateBoardWithPlan = useGoalStore((s) => s.populateBoardWithPlan);
-  const useStreakShield = useGoalStore((s) => s.useStreakShield);
+  const applyStreakShield = useGoalStore((s) => s.useStreakShield);
 
   const [logOpen, setLogOpen] = useState(false);
   const [remOpen, setRemOpen] = useState(false);
@@ -210,7 +208,7 @@ function GoalDetail() {
                   variant="ghost"
                   className="h-7 px-2 text-xs text-amber-500 hover:text-amber-400 hover:bg-amber-500/10 gap-1"
                   onClick={() => {
-                    useStreakShield(goal.id);
+                    applyStreakShield(goal.id);
                     toast("Streak shield deployed for today!");
                   }}
                 >

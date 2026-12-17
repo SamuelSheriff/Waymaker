@@ -8,15 +8,41 @@ import {
   syncProfileToCloud,
   deleteGoalFromCloud,
   deleteBoardFromCloud,
+  fetchWellnessFromCloud,
+  syncWellnessToCloud,
+  fetchFinanceFromCloud,
+  syncFinanceToCloud,
   supabase,
   TABLES,
-  getClientId,
   ensureAuthSession,
 } from "./supabase";
 import type { Goal, Board } from "./types";
 
 let initialized = false;
+let initPromise: Promise<void> | null = null;
 let isSyncing = false;
+let activeChannel: ReturnType<typeof supabase.channel> | null = null;
+let unsubscribeStore: (() => void) | null = null;
+let syncTimeout: number | undefined;
+
+export type CloudSyncStatus = "idle" | "syncing" | "synced" | "offline";
+let cloudStatus: CloudSyncStatus = "idle";
+const statusListeners = new Set<(status: CloudSyncStatus) => void>();
+
+export function getCloudSyncStatus(): CloudSyncStatus {
+  return cloudStatus;
+}
+
+export function subscribeCloudSyncStatus(listener: (status: CloudSyncStatus) => void): () => void {
+  statusListeners.add(listener);
+  listener(cloudStatus);
+  return () => statusListeners.delete(listener);
+}
+
+function setCloudStatus(status: CloudSyncStatus): void {
+  cloudStatus = status;
+  statusListeners.forEach((listener) => listener(status));
+}
 
 function mergeGoals(local: Goal[], cloud: Goal[]): Goal[] {
   const map = new Map<string, Goal>();
@@ -56,47 +82,84 @@ function mergeBoards(local: Board[], cloud: Board[]): Board[] {
 }
 
 export async function resyncCloud(): Promise<void> {
-  initialized = false;
+  await teardownCloudSync();
   await initCloudSync();
+}
+
+export async function teardownCloudSync(): Promise<void> {
+  initialized = false;
+  initPromise = null;
+  setCloudStatus("idle");
+  if (typeof window !== "undefined" && syncTimeout) {
+    window.clearTimeout(syncTimeout);
+    syncTimeout = undefined;
+  }
+  if (unsubscribeStore) {
+    unsubscribeStore();
+    unsubscribeStore = null;
+  }
+  if (activeChannel) {
+    try {
+      await supabase.removeChannel(activeChannel);
+    } catch (error) {
+      console.warn("[CloudSync] Failed to remove the realtime channel:", error);
+    }
+    activeChannel = null;
+  }
 }
 
 export async function initCloudSync(): Promise<void> {
   if (initialized || typeof window === "undefined") return;
-  initialized = true;
+  if (initPromise) return initPromise;
+  setCloudStatus("syncing");
+  initPromise = (async () => {
+    initialized = true;
 
-  try {
-    const { userId, clientId } = await ensureAuthSession();
+    try {
+      const { userId, clientId, isAccountUser } = await ensureAuthSession();
 
     // 1. Initial pull from Supabase
-    const [cloudGoals, cloudBoards, cloudProfile] = await Promise.all([
-      fetchGoalsFromCloud(),
-      fetchBoardsFromCloud(),
-      fetchProfileFromCloud(),
-    ]);
+      const [cloudGoals, cloudBoards, cloudProfile, cloudWellness, cloudFinance] = await Promise.all([
+        fetchGoalsFromCloud(),
+        fetchBoardsFromCloud(),
+        fetchProfileFromCloud(),
+        fetchWellnessFromCloud(),
+        fetchFinanceFromCloud(),
+      ]);
+      if (cloudGoals === null || cloudBoards === null) {
+        throw new Error("Cloud fetch failed");
+      }
 
-    const state = useGoalStore.getState();
+      const state = useGoalStore.getState();
 
     // Intelligent two-way merge for goals
-    if (cloudGoals && cloudGoals.length > 0) {
-      const merged = mergeGoals(state.goals, cloudGoals);
-      useGoalStore.setState({ goals: merged });
-      // Push back any local goals that were missing in cloud
-      await syncGoalsBatch(merged);
-    } else if (state.goals.length > 0) {
-      await syncGoalsBatch(state.goals);
-    }
+      if (cloudGoals.length > 0) {
+        const merged = mergeGoals(state.goals, cloudGoals);
+        useGoalStore.setState({ goals: merged });
+        if (!(await syncGoalsBatch(merged))) {
+          throw new Error("Could not push goal changes");
+        }
+      } else if (state.goals.length > 0) {
+        if (!(await syncGoalsBatch(state.goals))) {
+          throw new Error("Could not upload goals");
+        }
+      }
 
     // Intelligent two-way merge for boards
-    if (cloudBoards && cloudBoards.length > 0) {
+    if (cloudBoards.length > 0) {
       const mergedBoards = mergeBoards(state.boards, cloudBoards);
       useGoalStore.setState({ boards: mergedBoards });
-      await syncBoardsBatch(mergedBoards);
+      if (!(await syncBoardsBatch(mergedBoards))) {
+        throw new Error("Could not push board changes");
+      }
     } else if (state.boards.length > 0) {
-      await syncBoardsBatch(state.boards);
+      if (!(await syncBoardsBatch(state.boards))) {
+        throw new Error("Could not upload boards");
+      }
     }
 
     // Sync profile safely
-    if (cloudProfile && cloudProfile.name) {
+      if (cloudProfile && cloudProfile.name) {
       useGoalStore.setState((s) => ({
         profile: {
           ...s.profile,
@@ -105,25 +168,59 @@ export async function initCloudSync(): Promise<void> {
           userId,
         },
       }));
-    } else if (state.profile.name) {
+      } else if (state.profile.name) {
       await syncProfileToCloud({ ...state.profile, userId });
     }
 
+      if (cloudWellness) {
+        const localUpdated = new Date(state.wellness.updatedAt).getTime();
+        const cloudUpdated = new Date(cloudWellness.updatedAt).getTime();
+        if (!state.wellness.updatedAt || cloudUpdated >= localUpdated) {
+          useGoalStore.setState({ wellness: cloudWellness });
+        } else {
+          await syncWellnessToCloud(state.wellness);
+        }
+      } else {
+        await syncWellnessToCloud(state.wellness);
+      }
+
+      if (cloudFinance) {
+        const localUpdated = new Date(state.finance.updatedAt).getTime();
+        const cloudUpdated = new Date(cloudFinance.updatedAt).getTime();
+        if (!state.finance.updatedAt || cloudUpdated >= localUpdated) {
+          useGoalStore.setState({ finance: cloudFinance });
+        } else {
+          await syncFinanceToCloud(state.finance);
+        }
+      } else {
+        await syncFinanceToCloud(state.finance);
+      }
+
     // 2. Setup Real-time Subscription for multi-device sync scoped to clientId
-    supabase
-      .channel(`waymark_realtime_${clientId}`)
+    if (activeChannel) {
+      try {
+        await supabase.removeChannel(activeChannel);
+      } catch (error) {
+        console.warn("[CloudSync] Failed to replace the realtime channel:", error);
+      }
+    }
+      const realtimeFilter = isAccountUser
+        ? `user_id=eq.${userId}`
+        : `client_id=eq.${clientId}`;
+      activeChannel = supabase
+        .channel(`waymark_realtime_${isAccountUser ? userId : clientId}`)
       .on(
         "postgres_changes",
         {
           event: "*",
           schema: "public",
           table: TABLES.GOALS,
-          filter: `client_id=eq.${clientId}`,
+          filter: realtimeFilter,
         },
         async () => {
           if (isSyncing) return;
           const freshGoals = await fetchGoalsFromCloud();
-          if (freshGoals && freshGoals.length > 0) {
+          if (freshGoals) {
             useGoalStore.setState((s) => ({ goals: mergeGoals(s.goals, freshGoals) }));
           }
         },
@@ -134,22 +231,59 @@ export async function initCloudSync(): Promise<void> {
           event: "*",
           schema: "public",
           table: TABLES.BOARDS,
-          filter: `client_id=eq.${clientId}`,
+          filter: realtimeFilter,
         },
         async () => {
           if (isSyncing) return;
           const freshBoards = await fetchBoardsFromCloud();
-          if (freshBoards && freshBoards.length > 0) {
+          if (freshBoards) {
             useGoalStore.setState((s) => ({ boards: mergeBoards(s.boards, freshBoards) }));
           }
+        },
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: TABLES.WELLNESS,
+          filter: realtimeFilter,
+        },
+        async () => {
+          if (isSyncing) return;
+          const freshWellness = await fetchWellnessFromCloud();
+          if (freshWellness) useGoalStore.setState({ wellness: freshWellness });
+        },
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: TABLES.FINANCE,
+          filter: realtimeFilter,
+        },
+        async () => {
+          if (isSyncing) return;
+          const freshFinance = await fetchFinanceFromCloud();
+          if (freshFinance) useGoalStore.setState({ finance: freshFinance });
         },
       )
       .subscribe();
 
     // 3. Listen to local Zustand store mutations and sync to cloud (batch debounced)
-    let syncTimeout: number | undefined;
-    useGoalStore.subscribe((curr, prev) => {
-      if (curr.goals === prev.goals && curr.boards === prev.boards && curr.profile === prev.profile) {
+    if (unsubscribeStore) {
+      unsubscribeStore();
+      unsubscribeStore = null;
+    }
+      unsubscribeStore = useGoalStore.subscribe((curr, prev) => {
+      if (
+        curr.goals === prev.goals &&
+        curr.boards === prev.boards &&
+        curr.profile === prev.profile &&
+        curr.wellness === prev.wellness &&
+        curr.finance === prev.finance
+      ) {
         return;
       }
 
@@ -186,12 +320,25 @@ export async function initCloudSync(): Promise<void> {
           ) {
             await syncProfileToCloud(curr.profile);
           }
+
+          if (curr.wellness !== prev.wellness) {
+            await syncWellnessToCloud(curr.wellness);
+          }
+          if (curr.finance !== prev.finance) {
+            await syncFinanceToCloud(curr.finance);
+          }
         } finally {
           isSyncing = false;
         }
       }, 700);
-    });
-  } catch (err) {
-    console.warn("[CloudSync] Initialization warning:", err);
-  }
+      });
+      setCloudStatus("synced");
+    } catch (err) {
+      initialized = false;
+      initPromise = null;
+      setCloudStatus("offline");
+      console.warn("[CloudSync] Initialization warning:", err);
+    }
+  })();
+  return initPromise;
 }
