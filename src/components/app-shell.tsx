@@ -191,6 +191,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               <UserRound className="size-4" />
               You
             </Button>
+            {isBoard ? (
+              <p className="pt-1 text-center text-[11px] text-muted-foreground">Created by Sheriff Corp</p>
+            ) : null}
           </div>
         </aside>
 
@@ -219,6 +222,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             )}
           >
             {children}
+            {!isBoard ? (
+              <footer className="mt-auto pt-8 pb-1 text-center text-[11px] text-muted-foreground md:pt-10">
+                Created by Sheriff Corp
+              </footer>
+            ) : null}
           </main>
         </div>
       </div>

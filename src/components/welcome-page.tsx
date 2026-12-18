@@ -397,6 +397,7 @@ export function WelcomePage() {
 
       <footer className="relative z-10 border-t border-border/60 py-6 text-center text-xs text-muted-foreground">
         <p>Waymaker · Private goal, habit &amp; visual planning workspace</p>
+        <p className="mt-1">Created by Sheriff Corp</p>
       </footer>
     </div>
   );
