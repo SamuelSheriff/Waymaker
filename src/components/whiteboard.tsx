@@ -835,7 +835,8 @@ export function Whiteboard({ board }: { board: Board }) {
               size="sm"
               variant="outline"
               className="h-7 gap-1 text-xs"
-              aria-label="Make a Mark from this board"
+              aria-label="Save this plan as a Mark"
+              title="Save this plan as a project Mark"
               onClick={() => {
                 setMarkTitle(board.title);
                 setMarkWhy("");
@@ -843,7 +844,7 @@ export function Whiteboard({ board }: { board: Board }) {
               }}
             >
               <Flag className="size-3.5" />
-              <span className="hidden sm:inline">Make Mark</span>
+              <span>Save as Mark</span>
             </Button>
           ) : null}
 
@@ -1189,7 +1190,8 @@ export function Whiteboard({ board }: { board: Board }) {
             </DrawerTitle>
             <DrawerDescription>
               Describe your idea, goal, or creative project. The intelligent engine will construct a connected
-              concept map with milestones, obstacles, and next actions directly on this board.
+              concept map with milestones, obstacles, and next actions directly on this board. Plans save here
+              automatically; choose “Save as Mark” to turn the ideas into project steps.
             </DrawerDescription>
           </DrawerHeader>
           <DrawerBody className="py-2">
@@ -1220,7 +1222,7 @@ export function Whiteboard({ board }: { board: Board }) {
           <DrawerHeader>
             <DrawerTitle className="flex items-center gap-2 font-display text-xl italic">
               <Flag className="size-5 text-sage" />
-              <span>Make this a Mark</span>
+              <span>Save this plan as a Mark</span>
             </DrawerTitle>
             <DrawerDescription>
               Save this brainstorm as a project Mark. Its ideas become milestones, and your board stays linked and intact.
@@ -1239,7 +1241,7 @@ export function Whiteboard({ board }: { board: Board }) {
           </DrawerBody>
           <DrawerFooter className="gap-2 sm:gap-0">
             <Button variant="ghost" onClick={() => setSaveAsMarkOpen(false)}>Cancel</Button>
-            <Button onClick={createMarkFromBoard} disabled={!markTitle.trim()}><Flag className="size-4" />Create Mark</Button>
+            <Button onClick={createMarkFromBoard} disabled={!markTitle.trim()}><Flag className="size-4" />Save Mark</Button>
           </DrawerFooter>
         </DrawerContent>
       </Drawer>

@@ -29,7 +29,7 @@ function Home() {
   const applyStreakShield = useGoalStore((s) => s.useStreakShield);
   const tasks = useGoalStore((s) => s.tasks);
   const toggleTask = useGoalStore((s) => s.toggleTask);
-  const favoriteQuotes = useGoalStore((s) => s.profile.favoriteQuotes ?? []);
+  const favoriteQuotes = useGoalStore((s) => s.profile.favoriteQuotes);
   const toggleFavoriteQuote = useGoalStore((s) => s.toggleFavoriteQuote);
   const [logGoal, setLogGoal] = useState<Goal | null>(null);
 

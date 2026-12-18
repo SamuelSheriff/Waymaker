@@ -120,7 +120,7 @@ function BoardPage() {
               }}
             >
               <p className="truncate font-display text-lg leading-tight">{board.title}</p>
-              <p className="text-xs text-muted-foreground">Draw the plan. Stick the steps.</p>
+              <p className="text-xs text-muted-foreground">Your plan saves automatically.</p>
             </button>
           )}
         </div>

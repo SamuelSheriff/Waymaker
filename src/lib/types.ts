@@ -147,7 +147,7 @@ export interface Profile {
   userId?: string;
   aiApiKey?: string;
   aiProvider?: "offline" | "gemini" | "openai" | "groq";
-  favoriteQuotes?: string[];
+  favoriteQuotes: string[];
 }
 
 export interface WellnessIntention {

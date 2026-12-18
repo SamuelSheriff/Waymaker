@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/quotes")({ component: QuotesPage });
 
 function QuotesPage() {
-  const favorites = useGoalStore((state) => state.profile.favoriteQuotes ?? []);
+  const favorites = useGoalStore((state) => state.profile.favoriteQuotes);
   const toggleFavoriteQuote = useGoalStore((state) => state.toggleFavoriteQuote);
   const [showFavorites, setShowFavorites] = useState(false);
   const featured = dailyQuote();

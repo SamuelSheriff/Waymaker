@@ -261,6 +261,17 @@ function repairBoards(boards: Board[], lastBoardId: string): { boards: Board[]; 
   return { boards: next, lastBoardId: last };
 }
 
+function normalizeProfile(profile: Partial<Profile> | null | undefined): Profile {
+  const favoriteQuotes = Array.isArray(profile?.favoriteQuotes)
+    ? profile.favoriteQuotes.filter((quoteId): quoteId is string => typeof quoteId === "string")
+    : [];
+  return {
+    ...profile,
+    name: typeof profile?.name === "string" ? profile.name : "",
+    favoriteQuotes,
+  };
+}
+
 function isSnapshot(data: unknown): data is WaymarkSnapshot | (WaymarkSnapshot & { v?: number }) {
   if (!data || typeof data !== "object") return false;
   const d = data as Record<string, unknown>;
@@ -272,7 +283,7 @@ export const useGoalStore = create<GoalState>()(
     (set, get) => ({
       hasInitialized: false,
       hydrateReady: true,
-      profile: { name: "", aiProvider: "offline" },
+      profile: { name: "", aiProvider: "offline", favoriteQuotes: [] },
       goals: [],
       boards: [{ ...EMPTY_INBOX }],
       lastBoardId: INBOX_BOARD_ID,
@@ -291,6 +302,7 @@ export const useGoalStore = create<GoalState>()(
           set({
             hasInitialized: true,
             hydrateReady: true,
+            profile: normalizeProfile(state.profile),
             goals: Array.isArray(state.goals) ? state.goals : [],
             wellness: state.wellness ?? EMPTY_WELLNESS,
             finance: state.finance ?? EMPTY_FINANCE,
@@ -308,6 +320,7 @@ export const useGoalStore = create<GoalState>()(
         const repaired = repairBoards(state.boards, state.lastBoardId);
         set({
           hydrateReady: true,
+          profile: normalizeProfile(state.profile),
           boards: repaired.boards,
           lastBoardId: repaired.lastBoardId,
           wellness: state.wellness ?? EMPTY_WELLNESS,
@@ -432,7 +445,7 @@ export const useGoalStore = create<GoalState>()(
         })),
       toggleFavoriteQuote: (quoteId) =>
         set((state) => {
-          const current = state.profile.favoriteQuotes ?? [];
+          const current = state.profile.favoriteQuotes;
           const favoriteQuotes = current.includes(quoteId)
             ? current.filter((id) => id !== quoteId)
             : [...current, quoteId];
@@ -927,7 +940,7 @@ export const useGoalStore = create<GoalState>()(
           goals,
           boards,
           lastBoardId: typeof p.lastBoardId === "string" ? p.lastBoardId : current.lastBoardId,
-          profile: p.profile ?? current.profile,
+          profile: normalizeProfile(p.profile ?? current.profile),
           wellness: p.wellness ?? current.wellness,
           finance: p.finance ?? current.finance,
           tasks: isTaskArray(p.tasks) ? p.tasks : current.tasks,
