@@ -8,6 +8,7 @@ import { useGoalStore } from "@/lib/store";
 import { nid } from "@/lib/utils";
 import { todayKey } from "@/lib/format";
 import type { FinanceAsset, FinanceLiability, FinanceTransaction } from "@/lib/types";
+import { monthlySubstanceSpending, substanceSpendingByCategory } from "@/lib/substance-use";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,6 +17,7 @@ export const Route = createFileRoute("/finance")({ component: FinancePage });
 
 function FinancePage() {
   const finance = useGoalStore((s) => s.finance);
+  const substanceUseEntries = useGoalStore((s) => s.wellness.substanceUseEntries);
   const setFinance = useGoalStore((s) => s.setFinance);
   const [assetOpen, setAssetOpen] = useState(false);
   const [liabilityOpen, setLiabilityOpen] = useState(false);
@@ -47,6 +49,10 @@ function FinancePage() {
     };
   }), [finance.transactions]);
   const hasCashFlow = cashFlow.some((day) => day.income > 0 || day.expenses > 0);
+  const currentMonth = todayKey().slice(0, 7);
+  const substanceSpendThisMonth = monthlySubstanceSpending(substanceUseEntries, currentMonth);
+  const substanceSpendAllTime = monthlySubstanceSpending(substanceUseEntries);
+  const substanceBreakdown = substanceSpendingByCategory(substanceUseEntries, currentMonth);
 
   const addAsset = (event: FormEvent) => {
     event.preventDefault();
@@ -124,6 +130,30 @@ function FinancePage() {
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Liabilities</p>
           <p className="mt-2 font-display text-2xl tabular-nums">{fmt(liabilityTotal)}</p>
         </div>
+      </section>
+
+      <section className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 shadow-card">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Substance-use spending</p>
+            <p className="mt-1 text-xs text-muted-foreground">Tracked from Wellness and included in cash flow and expenses.</p>
+          </div>
+          <span className="shrink-0 rounded-full bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">This month</span>
+        </div>
+        <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
+          <p className="font-display text-2xl tabular-nums">{fmt(substanceSpendThisMonth)}</p>
+          <p className="text-xs text-muted-foreground">All-time tracked: {fmt(substanceSpendAllTime)}</p>
+        </div>
+        {substanceBreakdown.length > 0 ? (
+          <ul className="mt-3 space-y-2 border-t border-border/70 pt-3">
+            {substanceBreakdown.map((item) => (
+              <li key={item.label} className="flex items-center justify-between gap-3 text-sm">
+                <span className="truncate">{item.label}</span>
+                <span className="shrink-0 tabular-nums">{fmt(item.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="mt-3 border-t border-border/70 pt-3 text-xs text-muted-foreground">No substance-use spending logged this month.</p>}
       </section>
 
       <section className="rounded-xl border border-border bg-card p-4 shadow-card">
@@ -218,7 +248,7 @@ function FinancePage() {
           {finance.transactions.slice(0, 12).map((transaction) => (
             <div key={transaction.id} className="flex items-center justify-between rounded-lg border border-border/70 bg-secondary/20 px-3 py-2.5">
               <div className="flex min-w-0 items-center gap-2">{transaction.type === "in" ? <TrendingUp className="size-4 shrink-0 text-sage" /> : <TrendingDown className="size-4 shrink-0 text-destructive" />}<div className="min-w-0"><p className="truncate text-sm font-medium">{transaction.category}</p><p className="text-xs text-muted-foreground">{transaction.date}{transaction.note ? ` · ${transaction.note}` : ""}</p></div></div>
-              <div className="flex items-center gap-2"><span className={`text-sm tabular-nums ${transaction.type === "in" ? "text-sage" : "text-destructive"}`}>{transaction.type === "in" ? "+" : "-"}{fmt(transaction.amount)}</span><Button size="icon-sm" variant="ghost" onClick={() => setFinance({ transactions: finance.transactions.filter((item) => item.id !== transaction.id) })} aria-label="Delete transaction"><Trash2 className="size-3.5" /></Button></div>
+              <div className="flex items-center gap-2"><span className={`text-sm tabular-nums ${transaction.type === "in" ? "text-sage" : "text-destructive"}`}>{transaction.type === "in" ? "+" : "-"}{fmt(transaction.amount)}</span>{transaction.source === "wellness-substance" ? <span className="text-[10px] text-muted-foreground">Manage in Wellness</span> : <Button size="icon-sm" variant="ghost" onClick={() => setFinance({ transactions: finance.transactions.filter((item) => item.id !== transaction.id) })} aria-label="Delete transaction"><Trash2 className="size-3.5" /></Button>}</div>
             </div>
           ))}
           {finance.transactions.length === 0 ? <p className="rounded-lg border border-dashed border-border py-6 text-center text-xs text-muted-foreground">No transactions logged.</p> : null}

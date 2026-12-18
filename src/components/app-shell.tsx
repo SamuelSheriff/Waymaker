@@ -25,7 +25,7 @@ const NAV = [
 
 const MOBILE_NAV = NAV.filter((item) =>
   item.to === "/" || item.to === "/goals" || item.to === "/board" ||
-  item.to === "/insights" || item.to === "/explore",
+  item.to === "/insights" || item.to === "/wellness" || item.to === "/explore",
 );
 
 const NEW_MARK_EVENT = "waymark:new";

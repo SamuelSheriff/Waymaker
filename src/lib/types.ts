@@ -1,6 +1,6 @@
 export type GoalKind = "purchase" | "habit" | "project";
 export type GoalStatus = "active" | "paused" | "completed";
-export type StickyTone = "paper" | "sage" | "ink" | "clay" | "gold";
+export type StickyTone = "paper" | "sage" | "ink" | "clay" | "gold" | "sky" | "violet" | "rose" | "mint" | "orange";
 export type DrawTool = "pen" | "line" | "highlighter" | "eraser";
 
 export type HabitTimeOfDay = "morning" | "afternoon" | "evening" | "anytime";
@@ -162,6 +162,20 @@ export interface WellnessEntry {
   note?: string;
 }
 
+export const SUBSTANCE_CATEGORIES = ["Khat", "Cannabis", "Alcohol", "Cigarettes", "Other"] as const;
+export type SubstanceCategory = (typeof SUBSTANCE_CATEGORIES)[number];
+
+export interface SubstanceUseEntry {
+  id: string;
+  substance: SubstanceCategory;
+  otherName: string;
+  amount: number;
+  unit: string;
+  cost: number;
+  date: string;
+  createdAt: string;
+}
+
 export interface WellnessState {
   water: number;
   waterGoal: number;
@@ -175,6 +189,7 @@ export interface WellnessState {
   waterEntries: WellnessEntry[];
   sleepEntries: WellnessEntry[];
   stepsEntries: WellnessEntry[];
+  substanceUseEntries: SubstanceUseEntry[];
   updatedAt: string;
 }
 
@@ -202,6 +217,7 @@ export interface FinanceTransaction {
   amount: number;
   category: string;
   note: string;
+  source?: "wellness-substance";
   updatedAt: string;
 }
 

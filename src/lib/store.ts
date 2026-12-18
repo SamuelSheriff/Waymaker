@@ -16,8 +16,11 @@ import type {
   Task,
   HabitDifficulty,
   HabitTimeOfDay,
+  SubstanceUseEntry,
 } from "./types";
 import { KIND_META } from "./types";
+import { EMPTY_WELLNESS, normalizeWellnessState } from "./wellness";
+import { substanceUseTransactionId, toSubstanceExpense } from "./substance-use";
 import { nid } from "./utils";
 import { INBOX_BOARD_ID, SEED_BOARDS, SEED_GOALS } from "./seed";
 import { effectiveTarget, todayKey } from "./format";
@@ -114,6 +117,9 @@ interface GoalState {
   toggleTask: (taskId: string) => void;
   deleteTask: (taskId: string) => void;
   markTaskReminderFired: (taskId: string) => void;
+  addSubstanceUse: (draft: Omit<SubstanceUseEntry, "id" | "createdAt">) => string;
+  updateSubstanceUse: (id: string, patch: Partial<Omit<SubstanceUseEntry, "id" | "createdAt">>) => void;
+  removeSubstanceUse: (id: string) => void;
   recordMemoryGameBest: (seconds: number) => void;
   toggleFavoriteQuote: (quoteId: string) => void;
   addStroke: (boardId: string, stroke: Stroke) => void;
@@ -150,22 +156,6 @@ const EMPTY_INBOX: Board = {
   strokes: [],
   stickies: [],
   connections: [],
-  updatedAt: new Date(0).toISOString(),
-};
-
-const EMPTY_WELLNESS: WellnessState = {
-  water: 0,
-  waterGoal: 2500,
-  sleep: 0,
-  sleepGoal: 8,
-  steps: 0,
-  stepsGoal: 10000,
-  mood: "",
-  journal: "",
-  intentions: [],
-  waterEntries: [],
-  sleepEntries: [],
-  stepsEntries: [],
   updatedAt: new Date(0).toISOString(),
 };
 
@@ -304,7 +294,7 @@ export const useGoalStore = create<GoalState>()(
             hydrateReady: true,
             profile: normalizeProfile(state.profile),
             goals: Array.isArray(state.goals) ? state.goals : [],
-            wellness: state.wellness ?? EMPTY_WELLNESS,
+            wellness: normalizeWellnessState(state.wellness),
             finance: state.finance ?? EMPTY_FINANCE,
             tasks: isTaskArray(state.tasks) ? state.tasks : EMPTY_TASKS,
             tasksUpdatedAt: state.tasksUpdatedAt || new Date(0).toISOString(),
@@ -323,7 +313,7 @@ export const useGoalStore = create<GoalState>()(
           profile: normalizeProfile(state.profile),
           boards: repaired.boards,
           lastBoardId: repaired.lastBoardId,
-          wellness: state.wellness ?? EMPTY_WELLNESS,
+          wellness: normalizeWellnessState(state.wellness),
           finance: state.finance ?? EMPTY_FINANCE,
           tasks: isTaskArray(state.tasks) ? state.tasks : EMPTY_TASKS,
           tasksUpdatedAt: state.tasksUpdatedAt || new Date(0).toISOString(),
@@ -381,11 +371,11 @@ export const useGoalStore = create<GoalState>()(
       setProfile: (patch) => set((s) => ({ profile: { ...s.profile, ...patch } })),
       setWellness: (patch) =>
         set((s) => ({
-          wellness: {
+          wellness: normalizeWellnessState({
             ...s.wellness,
             ...patch,
             updatedAt: new Date().toISOString(),
-          },
+          }),
         })),
       setFinance: (patch) =>
         set((s) => ({
@@ -436,6 +426,64 @@ export const useGoalStore = create<GoalState>()(
             )),
           };
         }),
+      addSubstanceUse: (draft) => {
+        const id = nid();
+        const now = new Date().toISOString();
+        const entry: SubstanceUseEntry = { ...draft, id, createdAt: now };
+        const expense = toSubstanceExpense(entry);
+        set((state) => ({
+          wellness: normalizeWellnessState({
+            ...state.wellness,
+            substanceUseEntries: [entry, ...state.wellness.substanceUseEntries],
+            updatedAt: now,
+          }),
+          finance: {
+            ...state.finance,
+            transactions: expense
+              ? [expense, ...state.finance.transactions.filter((transaction) => transaction.id !== expense.id)]
+              : state.finance.transactions,
+            updatedAt: now,
+          },
+        }));
+        return id;
+      },
+      updateSubstanceUse: (id, patch) =>
+        set((state) => {
+          const currentEntry = state.wellness.substanceUseEntries.find((entry) => entry.id === id);
+          if (!currentEntry) return state;
+          const entry = { ...currentEntry, ...patch };
+          const expense = toSubstanceExpense(entry);
+          const transactions = state.finance.transactions.filter(
+            (transaction) => transaction.id !== substanceUseTransactionId(id),
+          );
+          return {
+            wellness: normalizeWellnessState({
+              ...state.wellness,
+              substanceUseEntries: state.wellness.substanceUseEntries.map((item) => item.id === id ? entry : item),
+              updatedAt: new Date().toISOString(),
+            }),
+            finance: {
+              ...state.finance,
+              transactions: expense ? [expense, ...transactions] : transactions,
+              updatedAt: new Date().toISOString(),
+            },
+          };
+        }),
+      removeSubstanceUse: (id) =>
+        set((state) => ({
+          wellness: normalizeWellnessState({
+            ...state.wellness,
+            substanceUseEntries: state.wellness.substanceUseEntries.filter((entry) => entry.id !== id),
+            updatedAt: new Date().toISOString(),
+          }),
+          finance: {
+            ...state.finance,
+            transactions: state.finance.transactions.filter(
+              (transaction) => transaction.id !== substanceUseTransactionId(id),
+            ),
+            updatedAt: new Date().toISOString(),
+          },
+        })),
       recordMemoryGameBest: (seconds) =>
         set((state) => ({
           bestMemorySeconds:
@@ -905,7 +953,7 @@ export const useGoalStore = create<GoalState>()(
           goals: data.goals,
           boards: repaired.boards,
           lastBoardId: repaired.lastBoardId,
-          wellness: data.wellness ?? EMPTY_WELLNESS,
+          wellness: normalizeWellnessState(data.wellness),
           finance: data.finance ?? EMPTY_FINANCE,
           tasks: isTaskArray((data as Partial<WaymarkSnapshot>).tasks) ? (data as Partial<WaymarkSnapshot>).tasks! : EMPTY_TASKS,
           tasksUpdatedAt: (data as Partial<WaymarkSnapshot>).tasksUpdatedAt || new Date(0).toISOString(),

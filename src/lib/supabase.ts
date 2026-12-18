@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import type { Goal, Board, Profile, WellnessState, FinanceState, TaskCollection } from "./types";
 import { nid } from "./utils";
+import { normalizeWellnessState } from "./wellness";
 
 const DEFAULT_SUPABASE_URL = "https://whlgohipahpdazdodlwp.supabase.co";
 const DEFAULT_SUPABASE_ANON_KEY =
@@ -432,7 +433,7 @@ export async function fetchWellnessFromCloud(): Promise<WellnessState | null> {
       console.warn("[Supabase] Wellness fetch warning:", error.message);
       return null;
     }
-    return data?.data ? (data.data as WellnessState) : null;
+    return data?.data ? normalizeWellnessState(data.data) : null;
   } catch (err) {
     console.warn("[Supabase] Wellness fetch exception:", err);
     return null;

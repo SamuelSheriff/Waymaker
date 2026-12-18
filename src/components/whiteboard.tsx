@@ -4,6 +4,8 @@ import {
   ArrowUpRight,
   Check,
   Circle,
+  ClipboardList,
+  Copy,
   Diamond,
   Download,
   Eraser,
@@ -73,6 +75,11 @@ const PEN_COLORS = [
   { id: "stone", value: "#9c9890" },
   { id: "gold", value: "#d4a373" },
   { id: "clay", value: "#d08c78" },
+  { id: "sky", value: "#78c9e8" },
+  { id: "violet", value: "#b69af2" },
+  { id: "rose", value: "#ed91a7" },
+  { id: "mint", value: "#76cda8" },
+  { id: "orange", value: "#f19a58" },
 ] as const;
 
 const SIZES: Record<DrawTool, number> = {
@@ -118,6 +125,31 @@ const TONE_CLASSES: Record<StickyTone, { card: string; border: string; bg: strin
     card: "bg-[#282218] text-[#f7e7ce] border-[#d4a373]/40",
     border: "border-[#d4a373]/50",
     bg: "#d4a373",
+  },
+  sky: {
+    card: "bg-[#17242b] text-[#def3fb] border-[#78c9e8]/45",
+    border: "border-[#78c9e8]/55",
+    bg: "#78c9e8",
+  },
+  violet: {
+    card: "bg-[#211b2b] text-[#eee6ff] border-[#b69af2]/45",
+    border: "border-[#b69af2]/55",
+    bg: "#b69af2",
+  },
+  rose: {
+    card: "bg-[#2a1c22] text-[#ffe7ed] border-[#ed91a7]/45",
+    border: "border-[#ed91a7]/55",
+    bg: "#ed91a7",
+  },
+  mint: {
+    card: "bg-[#17251f] text-[#e1f7ed] border-[#76cda8]/45",
+    border: "border-[#76cda8]/55",
+    bg: "#76cda8",
+  },
+  orange: {
+    card: "bg-[#2a2119] text-[#ffedda] border-[#f19a58]/45",
+    border: "border-[#f19a58]/55",
+    bg: "#f19a58",
   },
 };
 
@@ -222,6 +254,7 @@ export function Whiteboard({ board }: { board: Board }) {
   const clearBoard = useGoalStore((s) => s.clearBoard);
   const populateBoardWithPlan = useGoalStore((s) => s.populateBoardWithPlan);
   const addGoal = useGoalStore((s) => s.addGoal);
+  const addTask = useGoalStore((s) => s.addTask);
 
   // Viewport Matrix (Affine Transform)
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -256,6 +289,7 @@ export function Whiteboard({ board }: { board: Board }) {
 
   const strokes = board.strokes;
   const stickies = board.stickies;
+  const selectedNode = stickies.find((sticky) => sticky.id === selectedNodeId) ?? null;
   const connections = board.connections || [];
 
   // Coordinate Conversion: Screen to Infinite Canvas World
@@ -605,6 +639,38 @@ export function Whiteboard({ board }: { board: Board }) {
     setBoardMode("select");
   }
 
+  function duplicateSelectedNode() {
+    if (!selectedNode) return;
+    const copy: Omit<Sticky, "id"> = {
+      ...selectedNode,
+      x: selectedNode.x + 24,
+      y: selectedNode.y + 24,
+      status: "todo",
+      linkedMilestoneId: undefined,
+    };
+    const duplicateId = addSticky(board.id, copy);
+    setSelectedNodeId(duplicateId);
+    toast("Board object duplicated");
+  }
+
+  function createTaskFromSelectedNode() {
+    if (!selectedNode) return;
+    const content = selectedNode.text.trim();
+    const title = content.split(/\r?\n/).find((line) => line.trim())?.trim().slice(0, 100);
+    if (!title) {
+      toast("Add text to this board object before creating a task");
+      return;
+    }
+    addTask({
+      title,
+      note: `From "${board.title}": ${content}`,
+      goalId: board.goalId,
+      dueAt: null,
+      remindAt: null,
+    });
+    toast("Task added from your board");
+  }
+
   // Join / Connect two nodes
   function handleNodeConnectClick(nodeId: string) {
     if (!connectingFromId) {
@@ -846,6 +912,33 @@ export function Whiteboard({ board }: { board: Board }) {
               <Flag className="size-3.5" />
               <span>Save as Mark</span>
             </Button>
+          ) : null}
+
+          {selectedNode ? (
+            <>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="outline"
+                onClick={duplicateSelectedNode}
+                title="Duplicate selected object"
+                aria-label="Duplicate selected object"
+              >
+                <Copy className="size-3.5" />
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 gap-1 text-xs"
+                onClick={createTaskFromSelectedNode}
+                title="Create a task from this board object"
+                aria-label="Create a task from this board object"
+              >
+                <ClipboardList className="size-3.5" />
+                <span className="hidden sm:inline">Make task</span>
+              </Button>
+            </>
           ) : null}
 
           <Button
@@ -1110,15 +1203,22 @@ export function Whiteboard({ board }: { board: Board }) {
 
             {/* Tone Selector */}
             <div className="flex items-center gap-1">
-              {(["paper", "sage", "ink", "gold", "clay"] as StickyTone[]).map((t) => (
+              {(["paper", "sage", "ink", "gold", "clay", "sky", "violet", "rose", "mint", "orange"] as StickyTone[]).map((t) => (
                 <button
                   key={t}
                   type="button"
-                  aria-label={t}
-                  onClick={() => setActiveTone(t)}
+                  aria-label={`Set selected object color to ${t}`}
+                  aria-pressed={selectedNode ? selectedNode.tone === t : activeTone === t}
+                  title={selectedNode ? `Color selected object ${t}` : `New objects use ${t}`}
+                  onClick={() => {
+                    setActiveTone(t);
+                    if (selectedNode) updateSticky(board.id, selectedNode.id, { tone: t });
+                  }}
                   className={cn(
                     "size-5.5 rounded-full border transition-transform",
-                    activeTone === t ? "scale-115 border-primary ring-1 ring-primary" : "border-border",
+                    (selectedNode ? selectedNode.tone === t : activeTone === t)
+                      ? "scale-115 border-primary ring-1 ring-primary"
+                      : "border-border",
                   )}
                   style={{ background: TONE_CLASSES[t].bg }}
                 />
@@ -1305,6 +1405,24 @@ function InteractiveNode({
   const pos = useRef({ x: node.x, y: node.y });
   const elRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
+  const kind = node.kind || "card";
+
+  useEffect(() => {
+    const textarea = textRef.current;
+    if (!textarea) return;
+    const frame = window.requestAnimationFrame(() => {
+      let fontSize = 14;
+      textarea.style.fontSize = `${fontSize}px`;
+      textarea.style.lineHeight = "1.25";
+      while (fontSize > 9 && textarea.scrollHeight > textarea.clientHeight + 1) {
+        fontSize -= 1;
+        textarea.style.fontSize = `${fontSize}px`;
+      }
+      textarea.style.overflowY =
+        textarea.scrollHeight > textarea.clientHeight + 1 ? "auto" : "hidden";
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [node.text, node.w, node.h, kind]);
 
   useEffect(() => {
     pos.current = { x: node.x, y: node.y };
@@ -1353,7 +1471,6 @@ function InteractiveNode({
   }
 
   const tone = TONE_CLASSES[node.tone || "paper"];
-  const kind = node.kind || "card";
   const SymbolIcon = node.symbol ? SYMBOL_ICONS[node.symbol] : null;
 
   return (
@@ -1373,7 +1490,7 @@ function InteractiveNode({
         left: node.x,
         top: node.y,
         width: node.w,
-        minHeight: kind === "pill" ? undefined : node.h,
+        height: node.h,
       }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -1449,6 +1566,7 @@ function InteractiveNode({
           ref={textRef}
           value={node.text}
           onChange={(e) => onChange({ text: e.target.value })}
+          aria-label={`Text for ${kind} object`}
           placeholder={
             kind === "circle"
               ? "Milestone name…"
@@ -1457,7 +1575,7 @@ function InteractiveNode({
                 : "Plan thought, step, or insight…"
           }
           className={cn(
-            "w-full flex-1 resize-none bg-transparent text-sm leading-snug outline-none placeholder:opacity-40",
+            "min-h-0 w-full flex-1 resize-none overflow-y-auto bg-transparent text-sm leading-snug outline-none placeholder:opacity-40 [overflow-wrap:anywhere]",
             kind === "circle" || kind === "diamond" ? "text-center" : "",
             node.status === "done" ? "line-through opacity-60" : "",
           )}
