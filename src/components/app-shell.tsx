@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { ArrowLeft, ChartNoAxesColumn, Flag, HeartPulse, House, PenLine, Plus, UserRound, WalletCards } from "lucide-react";
+import { ArrowLeft, ChartNoAxesColumn, Compass, Flag, HeartPulse, House, PenLine, Plus, UserRound, WalletCards } from "lucide-react";
 import { Toaster } from "sonner";
 import { useGoalStore } from "@/lib/store";
 import { tickReminders } from "@/lib/reminders";
@@ -19,8 +19,14 @@ const NAV = [
   { to: "/insights", label: "Pulse", icon: ChartNoAxesColumn, exact: false },
   { to: "/wellness", label: "Wellness", icon: HeartPulse, exact: false },
   { to: "/finance", label: "Finance", icon: WalletCards, exact: false },
+  { to: "/explore", label: "Explore", icon: Compass, exact: false },
   { to: "/account", label: "Account", icon: UserRound, exact: false },
 ] as const;
+
+const MOBILE_NAV = NAV.filter((item) =>
+  item.to === "/" || item.to === "/goals" || item.to === "/board" ||
+  item.to === "/insights" || item.to === "/explore",
+);
 
 const NEW_MARK_EVENT = "waymark:new";
 
@@ -220,7 +226,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {!isBoard ? (
         <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur-sm md:hidden">
           <div className="mx-auto flex max-w-3xl items-stretch pb-[env(safe-area-inset-bottom)]">
-            {NAV.map((item) => {
+            {MOBILE_NAV.map((item) => {
               const active = item.exact ? pathname === item.to : pathname.startsWith(item.to);
               const Icon = item.icon;
               return (

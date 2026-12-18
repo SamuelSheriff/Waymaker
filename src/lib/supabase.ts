@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import type { Goal, Board, Profile, WellnessState, FinanceState } from "./types";
+import type { Goal, Board, Profile, WellnessState, FinanceState, TaskCollection } from "./types";
 import { nid } from "./utils";
 
 const DEFAULT_SUPABASE_URL = "https://whlgohipahpdazdodlwp.supabase.co";
@@ -357,7 +357,56 @@ export const TABLES = {
   PROFILE: "waymark_profile",
   WELLNESS: "waymaker_wellness",
   FINANCE: "waymaker_finance",
+  TASKS: "waymaker_tasks",
 } as const;
+
+export async function fetchTasksFromCloud(): Promise<TaskCollection | null> {
+  try {
+    const { userId, isAccountUser } = await ensureAuthSession();
+    if (!isAccountUser) return null;
+    const { data, error } = await supabase
+      .from(TABLES.TASKS)
+      .select("data")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (error) {
+      console.warn("[Supabase] Tasks fetch warning:", error.message);
+      return null;
+    }
+    if (!data?.data || typeof data.data !== "object") return null;
+    const collection = data.data as Partial<TaskCollection>;
+    if (!Array.isArray(collection.items) || typeof collection.updatedAt !== "string") {
+      console.warn("[Supabase] Tasks data has an unexpected shape.");
+      return null;
+    }
+    return collection as TaskCollection;
+  } catch (err) {
+    console.warn("[Supabase] Tasks fetch exception:", err);
+    return null;
+  }
+}
+
+export async function syncTasksToCloud(tasks: TaskCollection): Promise<boolean> {
+  try {
+    const { userId, clientId, isAccountUser } = await ensureAuthSession();
+    if (!isAccountUser) return true;
+    const { error } = await supabase.from(TABLES.TASKS).upsert({
+      id: userId,
+      user_id: userId,
+      client_id: clientId,
+      data: tasks,
+      updated_at: tasks.updatedAt,
+    });
+    if (error) {
+      console.warn("[Supabase] Tasks upsert warning:", error.message);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn("[Supabase] Tasks sync exception:", err);
+    return false;
+  }
+}
 
 export async function fetchWellnessFromCloud(): Promise<WellnessState | null> {
   try {
@@ -632,7 +681,7 @@ export async function deleteAllCloudData(): Promise<boolean> {
       ? `user_id.eq.${userId}`
       : `client_id.eq.${clientId},user_id.eq.${userId}`;
 
-    const [goalsResult, boardsResult, profileResult, wellnessResult, financeResult] = await Promise.all([
+    const [goalsResult, boardsResult, profileResult, wellnessResult, financeResult, tasksResult] = await Promise.all([
       supabase.from(TABLES.GOALS).delete().or(ownership),
       supabase.from(TABLES.BOARDS).delete().or(ownership),
       supabase.from(TABLES.PROFILE).delete().or(
@@ -640,6 +689,7 @@ export async function deleteAllCloudData(): Promise<boolean> {
       ),
       supabase.from(TABLES.WELLNESS).delete().eq("user_id", userId),
       supabase.from(TABLES.FINANCE).delete().eq("user_id", userId),
+      supabase.from(TABLES.TASKS).delete().eq("user_id", userId),
     ]);
 
     const error =
@@ -647,7 +697,8 @@ export async function deleteAllCloudData(): Promise<boolean> {
       boardsResult.error ??
       profileResult.error ??
       wellnessResult.error ??
-      financeResult.error;
+      financeResult.error ??
+      tasksResult.error;
     if (error) {
       console.warn("[Supabase] Workspace clear warning:", error.message);
       return false;
@@ -681,6 +732,9 @@ export async function fetchProfileFromCloud(): Promise<Profile | null> {
       // Zero-leak security: read local key directly, never trust or expect cloud for AI keys
       aiApiKey: getLocalAIKey() || undefined,
       aiProvider: data.ai_provider || undefined,
+      favoriteQuotes: Array.isArray(data.favorite_quotes)
+        ? data.favorite_quotes.filter((quoteId: unknown): quoteId is string => typeof quoteId === "string")
+        : [],
     };
   } catch (err) {
     console.warn("[Supabase] Profile fetch exception:", err);
@@ -698,6 +752,7 @@ export async function syncProfileToCloud(profile: Profile): Promise<void> {
       client_id: clientId,
       name: profile.name,
       ai_provider: profile.aiProvider || null,
+      favorite_quotes: profile.favoriteQuotes || [],
       updated_at: new Date().toISOString(),
     };
 

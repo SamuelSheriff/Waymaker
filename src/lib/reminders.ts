@@ -45,7 +45,7 @@ export async function sendNotification(
 
 export function tickReminders(): void {
   if (typeof window === "undefined") return;
-  const { goals, markReminderFired } = useGoalStore.getState();
+  const { goals, tasks, markReminderFired, markTaskReminderFired } = useGoalStore.getState();
   const now = new Date();
   const today = todayKey(now);
   const day = weekdayOf(now);
@@ -81,6 +81,31 @@ export function tickReminders(): void {
       navigator.vibrate(40);
     }
     toast(goal.title, { description: body });
+  }
+
+  for (const task of tasks) {
+    if (task.completedAt || !task.remindAt || task.reminderFiredAt) continue;
+    const reminderTime = new Date(task.remindAt).getTime();
+    if (!Number.isFinite(reminderTime) || now.getTime() < reminderTime) continue;
+    if (now.getTime() - reminderTime > 90 * 60_000) {
+      markTaskReminderFired(task.id);
+      continue;
+    }
+
+    markTaskReminderFired(task.id);
+    const body = task.note.trim() || "It's time for your next step.";
+    if ("Notification" in window && Notification.permission === "granted") {
+      void sendNotification("Waymaker task", {
+        body: `${task.title} · ${body}`,
+        tag: `waymaker-task-${task.id}`,
+        icon: "/icon-192.png",
+        badge: "/favicon.svg",
+      });
+    }
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      navigator.vibrate(40);
+    }
+    toast(task.title, { description: body });
   }
 }
 

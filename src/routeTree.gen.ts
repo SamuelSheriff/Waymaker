@@ -12,11 +12,15 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccountRouteImport } from './routes/account'
 import { Route as BoardRouteImport } from './routes/board'
+import { Route as ExploreRouteImport } from './routes/explore'
 import { Route as FinanceRouteImport } from './routes/finance'
 import { Route as GoalsRouteImport } from './routes/goals'
 import { Route as InsightsRouteImport } from './routes/insights'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as PlayRouteImport } from './routes/play'
+import { Route as QuotesRouteImport } from './routes/quotes'
 import { Route as RegisterRouteImport } from './routes/register'
+import { Route as TasksRouteImport } from './routes/tasks'
 import { Route as VerifyRouteImport } from './routes/verify'
 import { Route as WellnessRouteImport } from './routes/wellness'
 import { Route as GoalsIndexRouteImport } from './routes/goals.index'
@@ -35,6 +39,11 @@ const AccountRoute = AccountRouteImport.update({
 const BoardRoute = BoardRouteImport.update({
   id: '/board',
   path: '/board',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExploreRoute = ExploreRouteImport.update({
+  id: '/explore',
+  path: '/explore',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FinanceRoute = FinanceRouteImport.update({
@@ -57,9 +66,24 @@ const LoginRoute = LoginRouteImport.update({
   path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PlayRoute = PlayRouteImport.update({
+  id: '/play',
+  path: '/play',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const QuotesRoute = QuotesRouteImport.update({
+  id: '/quotes',
+  path: '/quotes',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RegisterRoute = RegisterRouteImport.update({
   id: '/register',
   path: '/register',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TasksRoute = TasksRouteImport.update({
+  id: '/tasks',
+  path: '/tasks',
   getParentRoute: () => rootRouteImport,
 } as any)
 const VerifyRoute = VerifyRouteImport.update({
@@ -87,11 +111,15 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
   '/board': typeof BoardRoute
+  '/explore': typeof ExploreRoute
   '/finance': typeof FinanceRoute
   '/goals': typeof GoalsRouteWithChildren
   '/insights': typeof InsightsRoute
   '/login': typeof LoginRoute
+  '/play': typeof PlayRoute
+  '/quotes': typeof QuotesRoute
   '/register': typeof RegisterRoute
+  '/tasks': typeof TasksRoute
   '/verify': typeof VerifyRoute
   '/wellness': typeof WellnessRoute
   '/goals/$goalId': typeof GoalsGoalIdRoute
@@ -101,10 +129,14 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
   '/board': typeof BoardRoute
+  '/explore': typeof ExploreRoute
   '/finance': typeof FinanceRoute
   '/insights': typeof InsightsRoute
   '/login': typeof LoginRoute
+  '/play': typeof PlayRoute
+  '/quotes': typeof QuotesRoute
   '/register': typeof RegisterRoute
+  '/tasks': typeof TasksRoute
   '/verify': typeof VerifyRoute
   '/wellness': typeof WellnessRoute
   '/goals/$goalId': typeof GoalsGoalIdRoute
@@ -115,11 +147,15 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
   '/board': typeof BoardRoute
+  '/explore': typeof ExploreRoute
   '/finance': typeof FinanceRoute
   '/goals': typeof GoalsRouteWithChildren
   '/insights': typeof InsightsRoute
   '/login': typeof LoginRoute
+  '/play': typeof PlayRoute
+  '/quotes': typeof QuotesRoute
   '/register': typeof RegisterRoute
+  '/tasks': typeof TasksRoute
   '/verify': typeof VerifyRoute
   '/wellness': typeof WellnessRoute
   '/goals/$goalId': typeof GoalsGoalIdRoute
@@ -131,11 +167,15 @@ export interface FileRouteTypes {
     | '/'
     | '/account'
     | '/board'
+    | '/explore'
     | '/finance'
     | '/goals'
     | '/insights'
     | '/login'
+    | '/play'
+    | '/quotes'
     | '/register'
+    | '/tasks'
     | '/verify'
     | '/wellness'
     | '/goals/$goalId'
@@ -145,10 +185,14 @@ export interface FileRouteTypes {
     | '/'
     | '/account'
     | '/board'
+    | '/explore'
     | '/finance'
     | '/insights'
     | '/login'
+    | '/play'
+    | '/quotes'
     | '/register'
+    | '/tasks'
     | '/verify'
     | '/wellness'
     | '/goals/$goalId'
@@ -158,11 +202,15 @@ export interface FileRouteTypes {
     | '/'
     | '/account'
     | '/board'
+    | '/explore'
     | '/finance'
     | '/goals'
     | '/insights'
     | '/login'
+    | '/play'
+    | '/quotes'
     | '/register'
+    | '/tasks'
     | '/verify'
     | '/wellness'
     | '/goals/$goalId'
@@ -173,11 +221,15 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccountRoute: typeof AccountRoute
   BoardRoute: typeof BoardRoute
+  ExploreRoute: typeof ExploreRoute
   FinanceRoute: typeof FinanceRoute
   GoalsRoute: typeof GoalsRouteWithChildren
   InsightsRoute: typeof InsightsRoute
   LoginRoute: typeof LoginRoute
+  PlayRoute: typeof PlayRoute
+  QuotesRoute: typeof QuotesRoute
   RegisterRoute: typeof RegisterRoute
+  TasksRoute: typeof TasksRoute
   VerifyRoute: typeof VerifyRoute
   WellnessRoute: typeof WellnessRoute
 }
@@ -203,6 +255,13 @@ declare module '@tanstack/react-router' {
       path: '/board'
       fullPath: '/board'
       preLoaderRoute: typeof BoardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/explore': {
+      id: '/explore'
+      path: '/explore'
+      fullPath: '/explore'
+      preLoaderRoute: typeof ExploreRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/finance': {
@@ -233,11 +292,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/play': {
+      id: '/play'
+      path: '/play'
+      fullPath: '/play'
+      preLoaderRoute: typeof PlayRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/quotes': {
+      id: '/quotes'
+      path: '/quotes'
+      fullPath: '/quotes'
+      preLoaderRoute: typeof QuotesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/register': {
       id: '/register'
       path: '/register'
       fullPath: '/register'
       preLoaderRoute: typeof RegisterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tasks': {
+      id: '/tasks'
+      path: '/tasks'
+      fullPath: '/tasks'
+      preLoaderRoute: typeof TasksRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/verify': {
@@ -287,11 +367,15 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccountRoute: AccountRoute,
   BoardRoute: BoardRoute,
+  ExploreRoute: ExploreRoute,
   FinanceRoute: FinanceRoute,
   GoalsRoute: GoalsRouteWithChildren,
   InsightsRoute: InsightsRoute,
   LoginRoute: LoginRoute,
+  PlayRoute: PlayRoute,
+  QuotesRoute: QuotesRoute,
   RegisterRoute: RegisterRoute,
+  TasksRoute: TasksRoute,
   VerifyRoute: VerifyRoute,
   WellnessRoute: WellnessRoute,
 }

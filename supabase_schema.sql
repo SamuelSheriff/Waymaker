@@ -71,7 +71,8 @@ CREATE TABLE IF NOT EXISTS public.waymark_profile (
 
 ALTER TABLE public.waymark_profile
   ADD COLUMN IF NOT EXISTS user_id TEXT,
-  ADD COLUMN IF NOT EXISTS client_id TEXT NOT NULL DEFAULT 'default_client';
+  ADD COLUMN IF NOT EXISTS client_id TEXT NOT NULL DEFAULT 'default_client',
+  ADD COLUMN IF NOT EXISTS favorite_quotes JSONB DEFAULT '[]'::jsonb;
 
 CREATE INDEX IF NOT EXISTS idx_waymark_profile_user ON public.waymark_profile(user_id);
 
@@ -107,6 +108,23 @@ ALTER TABLE public.waymaker_finance
 CREATE INDEX IF NOT EXISTS idx_waymaker_finance_user ON public.waymaker_finance(user_id);
 CREATE INDEX IF NOT EXISTS idx_waymaker_finance_client ON public.waymaker_finance(client_id);
 
+-- 6. Account-scoped Tasks
+CREATE TABLE IF NOT EXISTS public.waymaker_tasks (
+  id TEXT PRIMARY KEY,
+  user_id TEXT,
+  client_id TEXT NOT NULL DEFAULT 'default_client',
+  data JSONB DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.waymaker_tasks
+  ADD COLUMN IF NOT EXISTS user_id TEXT,
+  ADD COLUMN IF NOT EXISTS client_id TEXT NOT NULL DEFAULT 'default_client',
+  ADD COLUMN IF NOT EXISTS data JSONB DEFAULT '{}'::jsonb,
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
+
+CREATE INDEX IF NOT EXISTS idx_waymaker_tasks_user ON public.waymaker_tasks(user_id);
+
 -- ============================================================================
 -- ROW LEVEL SECURITY (RLS) POLICIES
 -- ============================================================================
@@ -115,6 +133,7 @@ ALTER TABLE public.waymark_boards ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.waymark_profile ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.waymaker_wellness ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.waymaker_finance ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.waymaker_tasks ENABLE ROW LEVEL SECURITY;
 
 -- Drop legacy wide-open policies
 DROP POLICY IF EXISTS "Allow anon all on waymark_goals" ON public.waymark_goals;
@@ -133,6 +152,8 @@ DROP POLICY IF EXISTS "Authenticated user access on waymaker_wellness" ON public
 DROP POLICY IF EXISTS "Authenticated user access on waymaker_finance" ON public.waymaker_finance;
 DROP POLICY IF EXISTS "Scoped anon access on waymaker_wellness" ON public.waymaker_wellness;
 DROP POLICY IF EXISTS "Scoped anon access on waymaker_finance" ON public.waymaker_finance;
+DROP POLICY IF EXISTS "Authenticated user access on waymaker_tasks" ON public.waymaker_tasks;
+DROP POLICY IF EXISTS "Scoped anon access on waymaker_tasks" ON public.waymaker_tasks;
 
 -- A. Authenticated Users (Supabase Auth / Anonymous Auth with JWTs)
 CREATE POLICY "Authenticated user access on waymark_goals" ON public.waymark_goals
@@ -206,6 +227,11 @@ CREATE POLICY "Authenticated user access on waymaker_finance" ON public.waymaker
   USING (user_id = auth.uid()::text OR client_id = auth.uid()::text)
   WITH CHECK (user_id = auth.uid()::text OR client_id = auth.uid()::text);
 
+CREATE POLICY "Authenticated user access on waymaker_tasks" ON public.waymaker_tasks
+  FOR ALL TO authenticated
+  USING (user_id = auth.uid()::text)
+  WITH CHECK (user_id = auth.uid()::text);
+
 CREATE POLICY "Scoped anon access on waymaker_wellness" ON public.waymaker_wellness
   FOR ALL TO anon
   USING (
@@ -270,6 +296,14 @@ BEGIN
       AND tablename = 'waymaker_finance'
   ) THEN
     ALTER PUBLICATION supabase_realtime ADD TABLE public.waymaker_finance;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'waymaker_tasks'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.waymaker_tasks;
   END IF;
 END;
 $$;

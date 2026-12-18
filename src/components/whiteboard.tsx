@@ -221,6 +221,7 @@ export function Whiteboard({ board }: { board: Board }) {
   const removeConnection = useGoalStore((s) => s.removeConnection);
   const clearBoard = useGoalStore((s) => s.clearBoard);
   const populateBoardWithPlan = useGoalStore((s) => s.populateBoardWithPlan);
+  const addGoal = useGoalStore((s) => s.addGoal);
 
   // Viewport Matrix (Affine Transform)
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -242,12 +243,16 @@ export function Whiteboard({ board }: { board: Board }) {
 
   // Connecting state
   const [connectingFromId, setConnectingFromId] = useState<string | null>(null);
+  const [isConnectMode, setIsConnectMode] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
 
   // Dialogs
   const [confirmClear, setConfirmClear] = useState(false);
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [aiPrompt, setAiPrompt] = useState("");
+  const [saveAsMarkOpen, setSaveAsMarkOpen] = useState(false);
+  const [markTitle, setMarkTitle] = useState("");
+  const [markWhy, setMarkWhy] = useState("");
 
   const strokes = board.strokes;
   const stickies = board.stickies;
@@ -603,8 +608,9 @@ export function Whiteboard({ board }: { board: Board }) {
   // Join / Connect two nodes
   function handleNodeConnectClick(nodeId: string) {
     if (!connectingFromId) {
+      setIsConnectMode(true);
       setConnectingFromId(nodeId);
-      toast("Connecting: now click target card/shape to join");
+      toast("Now tap another card or shape to connect");
     } else if (connectingFromId === nodeId) {
       setConnectingFromId(null);
     } else {
@@ -617,6 +623,33 @@ export function Whiteboard({ board }: { board: Board }) {
       setConnectingFromId(null);
       toast("Parts joined with arrow!");
     }
+  }
+
+  function createMarkFromBoard() {
+    const title = markTitle.trim();
+    if (!title) return;
+    const milestones = stickies.map((sticky, index) => ({
+      title: sticky.text.trim() || `Idea ${index + 1}`,
+    }));
+    const goalId = addGoal({
+      title,
+      why: markWhy.trim() || "A plan captured from this brainstorm.",
+      kind: "project",
+      target: Math.max(1, milestones.length),
+      unit: "steps",
+      deadline: null,
+      milestones,
+      boardId: board.id,
+    });
+    const savedGoal = useGoalStore.getState().goals.find((goal) => goal.id === goalId);
+    if (savedGoal) {
+      stickies.forEach((sticky, index) => {
+        const milestone = savedGoal.milestones[index];
+        if (milestone) updateSticky(board.id, sticky.id, { linkedMilestoneId: milestone.id });
+      });
+    }
+    setSaveAsMarkOpen(false);
+    toast("Mark created from your brainstorm");
   }
 
   // Open Focus Timer for a node
@@ -674,8 +707,8 @@ export function Whiteboard({ board }: { board: Board }) {
   return (
     <div className="flex h-full min-h-0 flex-col relative select-none">
       {/* Top Banner Toolbar */}
-      <div className="flex shrink-0 items-center justify-between border-b border-border bg-card/75 px-3 py-1.5 backdrop-blur-md z-30">
-        <div className="flex items-center gap-1.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card/75 px-3 py-1.5 backdrop-blur-md z-30">
+        <div className="flex shrink-0 items-center gap-1.5">
           {/* Mode Switcher */}
           <div className="flex rounded-md border border-border bg-background p-0.5">
             <button
@@ -683,6 +716,7 @@ export function Whiteboard({ board }: { board: Board }) {
               onClick={() => {
                 setBoardMode("select");
                 setConnectingFromId(null);
+                setIsConnectMode(false);
               }}
               className={cn(
                 "flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs font-medium transition-colors",
@@ -696,7 +730,30 @@ export function Whiteboard({ board }: { board: Board }) {
             </button>
             <button
               type="button"
-              onClick={() => setBoardMode("draw")}
+              onClick={() => {
+                setConnectingFromId(null);
+                setIsConnectMode((active) => !active);
+                setBoardMode("select");
+              }}
+              aria-pressed={isConnectMode}
+              className={cn(
+                "flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs font-medium transition-colors",
+                isConnectMode
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+              title="Tap one shape, then another, to connect them"
+            >
+              <ArrowRight className="size-3.5" />
+              <span>Connect</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsConnectMode(false);
+                setConnectingFromId(null);
+                setBoardMode("draw");
+              }}
               className={cn(
                 "flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs font-medium transition-colors",
                 boardMode === "draw"
@@ -709,7 +766,11 @@ export function Whiteboard({ board }: { board: Board }) {
             </button>
             <button
               type="button"
-              onClick={() => setBoardMode("pan")}
+              onClick={() => {
+                setIsConnectMode(false);
+                setConnectingFromId(null);
+                setBoardMode("pan");
+              }}
               className={cn(
                 "flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs font-medium transition-colors",
                 boardMode === "pan"
@@ -723,12 +784,16 @@ export function Whiteboard({ board }: { board: Board }) {
             </button>
           </div>
 
-          {connectingFromId && (
+          {isConnectMode && (
             <div className="flex items-center gap-1.5 rounded-full border border-primary/50 bg-primary/10 px-2 py-0.5 text-xs text-primary animate-pulse">
-              <span>Click target shape to join</span>
+              <span>{connectingFromId ? "Tap a second shape to join" : "Tap a shape to start connecting"}</span>
               <button
                 type="button"
-                onClick={() => setConnectingFromId(null)}
+                onClick={() => {
+                  setConnectingFromId(null);
+                  setIsConnectMode(false);
+                }}
+                aria-label="Cancel connecting"
                 className="hover:opacity-75"
               >
                 <X className="size-3" />
@@ -738,7 +803,7 @@ export function Whiteboard({ board }: { board: Board }) {
         </div>
 
         {/* Right Action Buttons */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           {/* Focus Timer Trigger Button */}
           <Button
             type="button"
@@ -757,11 +822,30 @@ export function Whiteboard({ board }: { board: Board }) {
             size="sm"
             variant="outline"
             className="h-7 gap-1 text-xs"
+            aria-label="Brainstorm ideas"
             onClick={() => setAiModalOpen(true)}
           >
             <Sparkles className="size-3 text-sage" />
             <span className="hidden sm:inline">Brainstorm</span>
           </Button>
+
+          {board.stickies.length > 0 && !board.goalId ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 gap-1 text-xs"
+              aria-label="Make a Mark from this board"
+              onClick={() => {
+                setMarkTitle(board.title);
+                setMarkWhy("");
+                setSaveAsMarkOpen(true);
+              }}
+            >
+              <Flag className="size-3.5" />
+              <span className="hidden sm:inline">Make Mark</span>
+            </Button>
+          ) : null}
 
           <Button
             type="button"
@@ -936,17 +1020,23 @@ export function Whiteboard({ board }: { board: Board }) {
                   <circle
                     cx={midX}
                     cy={midY}
-                    r="9"
-                    className="fill-background stroke-border opacity-0 group-hover:opacity-100 transition-opacity"
+                    r="12"
+                    role="button"
+                    tabIndex={0}
+                    aria-label="Remove this connection"
+                    className="fill-background stroke-border"
                     onClick={() => removeConnection(board.id, c.id)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") removeConnection(board.id, c.id);
+                    }}
                   />
                   <text
                     x={midX}
                     y={midY + 3.5}
-                    fontSize="10"
+                    fontSize="12"
                     textAnchor="middle"
                     fill="var(--color-destructive)"
-                    className="opacity-0 group-hover:opacity-100 transition-opacity font-bold"
+                    className="font-bold"
                     onClick={() => removeConnection(board.id, c.id)}
                   >
                     ×
@@ -965,6 +1055,7 @@ export function Whiteboard({ board }: { board: Board }) {
               pan={pan}
               isSelected={selectedNodeId === s.id}
               isConnecting={connectingFromId === s.id}
+              connectionMode={isConnectMode}
               boundsRef={wrapRef}
               onSelect={() => setSelectedNodeId(s.id)}
               onConnect={() => handleNodeConnectClick(s.id)}
@@ -1124,6 +1215,35 @@ export function Whiteboard({ board }: { board: Board }) {
         </DrawerContent>
       </Drawer>
 
+      <Drawer open={saveAsMarkOpen} onOpenChange={setSaveAsMarkOpen}>
+        <DrawerContent className="max-w-md mx-auto">
+          <DrawerHeader>
+            <DrawerTitle className="flex items-center gap-2 font-display text-xl italic">
+              <Flag className="size-5 text-sage" />
+              <span>Make this a Mark</span>
+            </DrawerTitle>
+            <DrawerDescription>
+              Save this brainstorm as a project Mark. Its ideas become milestones, and your board stays linked and intact.
+            </DrawerDescription>
+          </DrawerHeader>
+          <DrawerBody className="flex flex-col gap-3 py-2">
+            <label className="grid gap-1.5 text-xs font-medium">
+              Mark title
+              <Input value={markTitle} onChange={(event) => setMarkTitle(event.target.value)} placeholder="Name this Mark" maxLength={100} />
+            </label>
+            <label className="grid gap-1.5 text-xs font-medium">
+              Why it matters
+              <Input value={markWhy} onChange={(event) => setMarkWhy(event.target.value)} placeholder="Optional" maxLength={240} />
+            </label>
+            <p className="text-xs text-muted-foreground">{stickies.length} idea{stickies.length === 1 ? "" : "s"} will be added as project milestones.</p>
+          </DrawerBody>
+          <DrawerFooter className="gap-2 sm:gap-0">
+            <Button variant="ghost" onClick={() => setSaveAsMarkOpen(false)}>Cancel</Button>
+            <Button onClick={createMarkFromBoard} disabled={!markTitle.trim()}><Flag className="size-4" />Create Mark</Button>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
+
       {/* Confirm Clear Alert */}
       <AlertDialog open={confirmClear} onOpenChange={setConfirmClear}>
         <AlertDialogContent>
@@ -1158,6 +1278,7 @@ function InteractiveNode({
   pan,
   isSelected,
   isConnecting,
+  connectionMode,
   boundsRef,
   onSelect,
   onConnect,
@@ -1170,6 +1291,7 @@ function InteractiveNode({
   pan: { x: number; y: number };
   isSelected: boolean;
   isConnecting: boolean;
+  connectionMode: boolean;
   boundsRef: { current: HTMLDivElement | null };
   onSelect: () => void;
   onConnect: () => void;
@@ -1254,7 +1376,11 @@ function InteractiveNode({
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
-      onClick={onSelect}
+      onClick={(event) => {
+        if ((event.target as HTMLElement).closest("button")) return;
+        if (connectionMode) onConnect();
+        else onSelect();
+      }}
     >
       <div className={cn("flex w-full flex-col h-full", kind === "diamond" ? "-rotate-45" : "")}>
         {/* Node Header Controls */}
@@ -1287,7 +1413,7 @@ function InteractiveNode({
                 onFocusTimer(node.text || `${kind} step`);
               }}
               title="Start Focus Session on this step"
-              className="rounded-full p-1 hover:bg-emerald-500/20 hover:text-emerald-400 transition-colors"
+              className="flex size-8 items-center justify-center rounded-full hover:bg-emerald-500/20 hover:text-emerald-400 transition-colors"
             >
               <Timer className="size-3" />
             </button>
@@ -1298,7 +1424,7 @@ function InteractiveNode({
               onClick={onConnect}
               title="Join / Connect to another part"
               className={cn(
-                "rounded-full p-1 transition-colors",
+                "flex size-8 items-center justify-center rounded-full transition-colors",
                 isConnecting ? "bg-emerald-500 text-white" : "hover:bg-foreground/10",
               )}
             >
@@ -1308,7 +1434,7 @@ function InteractiveNode({
             <button
               type="button"
               onClick={onRemove}
-              className="rounded-full p-1 hover:bg-destructive/20 hover:text-destructive"
+              className="flex size-8 items-center justify-center rounded-full hover:bg-destructive/20 hover:text-destructive"
               title="Remove"
             >
               <X className="size-3" />

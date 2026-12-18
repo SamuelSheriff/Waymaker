@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
+import { format, subDays } from "date-fns";
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Droplets, Moon, Footprints, HeartPulse, Plus, Check, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useGoalStore } from "@/lib/store";
@@ -9,10 +11,49 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
+import type { WellnessEntry } from "@/lib/types";
 
 export const Route = createFileRoute("/wellness")({ component: WellnessPage });
 
 const MOODS = ["Peaceful", "Focused", "Grateful", "Strong", "Restless", "Tired"];
+
+function TrendPanel({ title, unit, goal, entries, color }: {
+  title: string;
+  unit: string;
+  goal: number;
+  entries: WellnessEntry[];
+  color: string;
+}) {
+  const series = Array.from({ length: 14 }, (_, index) => {
+    const date = subDays(new Date(), 13 - index);
+    const key = format(date, "yyyy-MM-dd");
+    return {
+      label: format(date, "MMM d"),
+      actual: entries.find((entry) => entry.date === key)?.value ?? null,
+    };
+  });
+  const hasEntries = series.some((day) => day.actual !== null);
+  return (
+    <article className="rounded-xl border border-border bg-card p-3 shadow-card">
+      <div className="flex items-start justify-between gap-2">
+        <div><h3 className="text-sm font-medium">{title}</h3><p className="text-[11px] text-muted-foreground">Last 14 days · goal {goal.toLocaleString()} {unit}</p></div>
+      </div>
+      {hasEntries ? (
+        <div className="mt-2 h-36">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={series} margin={{ top: 8, right: 4, left: -20, bottom: 0 }}>
+              <CartesianGrid stroke="var(--color-border)" strokeDasharray="3 5" vertical={false} />
+              <XAxis dataKey="label" tick={{ fill: "var(--color-muted-foreground)", fontSize: 9 }} tickLine={false} axisLine={false} minTickGap={22} />
+              <YAxis tick={{ fill: "var(--color-muted-foreground)", fontSize: 9 }} tickLine={false} axisLine={false} width={34} />
+              <Tooltip formatter={(value) => [`${Number(value).toLocaleString()} ${unit}`, title]} contentStyle={{ background: "var(--color-popover)", border: "1px solid var(--color-border)", borderRadius: 10, fontSize: 11 }} />
+              <Line type="monotone" dataKey="actual" name={title} stroke={color} strokeWidth={2.5} dot={{ r: 2, fill: color }} activeDot={{ r: 4 }} connectNulls />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      ) : <p className="mt-3 flex h-28 items-center justify-center rounded-lg border border-dashed border-border px-3 text-center text-xs text-muted-foreground">Log a daily value to see your trend.</p>}
+    </article>
+  );
+}
 
 function MetricCard({
   title,
@@ -99,6 +140,15 @@ function WellnessPage() {
         <MetricCard title="Water" value={wellness.water} goal={wellness.waterGoal} unit="ml" icon={<Droplets className="size-4" />} onChange={setWater} />
         <MetricCard title="Sleep" value={wellness.sleep} goal={wellness.sleepGoal} unit="hrs" icon={<Moon className="size-4" />} onChange={setSleep} />
         <MetricCard title="Steps" value={wellness.steps} goal={wellness.stepsGoal} unit="steps" icon={<Footprints className="size-4" />} onChange={setSteps} />
+      </section>
+
+      <section>
+        <div className="mb-3"><h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Your trends</h2><p className="mt-1 text-xs text-muted-foreground">Use the daily + / − controls above to build a history.</p></div>
+        <div className="grid gap-3 md:grid-cols-3">
+          <TrendPanel title="Water" unit="ml" goal={wellness.waterGoal} entries={wellness.waterEntries} color="var(--color-sky-400)" />
+          <TrendPanel title="Sleep" unit="hrs" goal={wellness.sleepGoal} entries={wellness.sleepEntries} color="var(--color-violet-400)" />
+          <TrendPanel title="Steps" unit="steps" goal={wellness.stepsGoal} entries={wellness.stepsEntries} color="var(--color-sage)" />
+        </div>
       </section>
 
       <section className="rounded-xl border border-border bg-card p-4 shadow-card">

@@ -13,6 +13,7 @@ import type {
   Profile,
   WellnessState,
   FinanceState,
+  Task,
   HabitDifficulty,
   HabitTimeOfDay,
 } from "./types";
@@ -37,16 +38,20 @@ export interface GoalDraft {
   timeOfDay?: HabitTimeOfDay;
   difficulty?: HabitDifficulty;
   milestones?: Array<{ title: string; notes?: string }>;
+  boardId?: string;
 }
 
 export interface WaymarkSnapshot {
-  v: 3;
+  v: 4;
   profile: Profile;
   goals: Goal[];
   boards: Board[];
   lastBoardId: string;
   wellness: WellnessState;
   finance: FinanceState;
+  tasks: Task[];
+  tasksUpdatedAt: string;
+  bestMemorySeconds: number;
 }
 
 interface GoalState {
@@ -57,6 +62,9 @@ interface GoalState {
   lastBoardId: string;
   wellness: WellnessState;
   finance: FinanceState;
+  tasks: Task[];
+  tasksUpdatedAt: string;
+  bestMemorySeconds: number;
   hydrateReady: boolean;
   setHydrateReady: (v: boolean) => void;
   ensureInitialized: () => void;
@@ -102,6 +110,12 @@ interface GoalState {
   reorderMilestones: (goalId: string, fromIndex: number, toIndex: number) => void;
   setReminder: (goalId: string, reminder: Reminder | null) => void;
   markReminderFired: (goalId: string, dateKey: string) => void;
+  addTask: (draft: Pick<Task, "title" | "note" | "goalId" | "dueAt" | "remindAt">) => string;
+  toggleTask: (taskId: string) => void;
+  deleteTask: (taskId: string) => void;
+  markTaskReminderFired: (taskId: string) => void;
+  recordMemoryGameBest: (seconds: number) => void;
+  toggleFavoriteQuote: (quoteId: string) => void;
   addStroke: (boardId: string, stroke: Stroke) => void;
   setBoardStrokes: (boardId: string, strokes: Stroke[]) => void;
   addSticky: (boardId: string, sticky: Omit<Sticky, "id">) => string;
@@ -164,6 +178,31 @@ const EMPTY_FINANCE: FinanceState = {
   history: [],
   updatedAt: new Date(0).toISOString(),
 };
+
+const EMPTY_TASKS: Task[] = [];
+
+function isTaskArray(value: unknown): value is Task[] {
+  return Array.isArray(value) && value.every((task) => {
+    if (!task || typeof task !== "object") return false;
+    const item = task as Record<string, unknown>;
+    return (
+      typeof item.id === "string" &&
+      typeof item.title === "string" &&
+      typeof item.note === "string" &&
+      (typeof item.goalId === "string" || item.goalId === null) &&
+      (typeof item.dueAt === "string" || item.dueAt === null) &&
+      (typeof item.remindAt === "string" || item.remindAt === null) &&
+      (typeof item.reminderFiredAt === "string" || item.reminderFiredAt === null) &&
+      (typeof item.completedAt === "string" || item.completedAt === null) &&
+      typeof item.createdAt === "string" &&
+      typeof item.updatedAt === "string"
+    );
+  });
+}
+
+function nextTaskCollection(tasks: Task[]): Pick<GoalState, "tasks" | "tasksUpdatedAt"> {
+  return { tasks, tasksUpdatedAt: new Date().toISOString() };
+}
 
 function syncProjectCurrent(goal: Goal): Goal {
   if (goal.kind !== "project" || goal.milestones.length === 0) return goal;
@@ -239,6 +278,9 @@ export const useGoalStore = create<GoalState>()(
       lastBoardId: INBOX_BOARD_ID,
       wellness: EMPTY_WELLNESS,
       finance: EMPTY_FINANCE,
+      tasks: EMPTY_TASKS,
+      tasksUpdatedAt: new Date(0).toISOString(),
+      bestMemorySeconds: 0,
       setHydrateReady: (v) => set({ hydrateReady: v }),
       ensureInitialized: () => {
         if (!useGoalStore.persist.hasHydrated()) return;
@@ -252,6 +294,9 @@ export const useGoalStore = create<GoalState>()(
             goals: Array.isArray(state.goals) ? state.goals : [],
             wellness: state.wellness ?? EMPTY_WELLNESS,
             finance: state.finance ?? EMPTY_FINANCE,
+            tasks: isTaskArray(state.tasks) ? state.tasks : EMPTY_TASKS,
+            tasksUpdatedAt: state.tasksUpdatedAt || new Date(0).toISOString(),
+            bestMemorySeconds: Number.isFinite(state.bestMemorySeconds) ? state.bestMemorySeconds : 0,
             boards: repairBoards(
               Array.isArray(state.boards) && state.boards.length > 0 ? state.boards : [EMPTY_INBOX],
               state.lastBoardId || INBOX_BOARD_ID,
@@ -267,6 +312,9 @@ export const useGoalStore = create<GoalState>()(
           lastBoardId: repaired.lastBoardId,
           wellness: state.wellness ?? EMPTY_WELLNESS,
           finance: state.finance ?? EMPTY_FINANCE,
+          tasks: isTaskArray(state.tasks) ? state.tasks : EMPTY_TASKS,
+          tasksUpdatedAt: state.tasksUpdatedAt || new Date(0).toISOString(),
+          bestMemorySeconds: Number.isFinite(state.bestMemorySeconds) ? state.bestMemorySeconds : 0,
         });
       },
       loadDemoData: () =>
@@ -286,6 +334,10 @@ export const useGoalStore = create<GoalState>()(
           lastBoardId: INBOX_BOARD_ID,
           wellness: EMPTY_WELLNESS,
           finance: EMPTY_FINANCE,
+          tasks: EMPTY_TASKS,
+          tasksUpdatedAt: new Date().toISOString(),
+          bestMemorySeconds: 0,
+          profile: { ...get().profile, favoriteQuotes: [] },
         }),
       switchAccountWorkspace: (userId) =>
         set((state) => {
@@ -296,12 +348,15 @@ export const useGoalStore = create<GoalState>()(
             return {
               hasInitialized: true,
               hydrateReady: true,
-              profile: { ...state.profile, userId },
               goals: [],
               boards: [{ ...EMPTY_INBOX, updatedAt: new Date().toISOString() }],
               lastBoardId: INBOX_BOARD_ID,
               wellness: EMPTY_WELLNESS,
               finance: EMPTY_FINANCE,
+              tasks: EMPTY_TASKS,
+              tasksUpdatedAt: new Date(0).toISOString(),
+              bestMemorySeconds: 0,
+              profile: { ...state.profile, userId, favoriteQuotes: [] },
             };
           }
 
@@ -327,10 +382,66 @@ export const useGoalStore = create<GoalState>()(
             updatedAt: new Date().toISOString(),
           },
         })),
+      addTask: (draft) => {
+        const now = new Date().toISOString();
+        const task: Task = {
+          ...draft,
+          id: nid(),
+          title: draft.title.trim(),
+          note: draft.note.trim(),
+          reminderFiredAt: null,
+          completedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        };
+        set((state) => ({
+          ...nextTaskCollection([task, ...state.tasks]),
+        }));
+        return task.id;
+      },
+      toggleTask: (taskId) =>
+        set((state) => {
+          const now = new Date().toISOString();
+          return {
+            ...nextTaskCollection(state.tasks.map((task) =>
+              task.id === taskId
+                ? { ...task, completedAt: task.completedAt ? null : now, updatedAt: now }
+                : task,
+            )),
+          };
+        }),
+      deleteTask: (taskId) =>
+        set((state) => ({
+          ...nextTaskCollection(state.tasks.filter((task) => task.id !== taskId)),
+        })),
+      markTaskReminderFired: (taskId) =>
+        set((state) => {
+          const now = new Date().toISOString();
+          return {
+            ...nextTaskCollection(state.tasks.map((task) =>
+              task.id === taskId ? { ...task, reminderFiredAt: now, updatedAt: now } : task,
+            )),
+          };
+        }),
+      recordMemoryGameBest: (seconds) =>
+        set((state) => ({
+          bestMemorySeconds:
+            seconds > 0 && (state.bestMemorySeconds === 0 || seconds < state.bestMemorySeconds)
+              ? seconds
+              : state.bestMemorySeconds,
+        })),
+      toggleFavoriteQuote: (quoteId) =>
+        set((state) => {
+          const current = state.profile.favoriteQuotes ?? [];
+          const favoriteQuotes = current.includes(quoteId)
+            ? current.filter((id) => id !== quoteId)
+            : [...current, quoteId];
+          return { profile: { ...state.profile, favoriteQuotes } };
+        }),
       addGoal: (draft) => {
         const id = nid();
         const kindMeta = KIND_META[draft.kind];
-        const boardId = draft.kind === "project" ? nid() : INBOX_BOARD_ID;
+        const boardId = draft.boardId || (draft.kind === "project" ? nid() : INBOX_BOARD_ID);
         const target = Number.isFinite(draft.target) && draft.target > 0 ? draft.target : kindMeta.defaultTarget;
 
         let initialMilestones: Milestone[] = [];
@@ -377,7 +488,17 @@ export const useGoalStore = create<GoalState>()(
         };
 
         const boards = get().boards.slice();
-        if (draft.kind === "project") {
+        if (draft.kind === "project" || draft.boardId) {
+          const existingBoard = boards.find((board) => board.id === boardId);
+          if (existingBoard) {
+            const updatedBoards = boards.map((board) =>
+              board.id === boardId
+                ? { ...board, goalId: id, updatedAt: new Date().toISOString() }
+                : board,
+            );
+            set({ goals: [goal, ...get().goals], boards: updatedBoards, lastBoardId: boardId });
+            return id;
+          }
           boards.push({
             id: boardId,
             title: goal.title,
@@ -730,8 +851,8 @@ export const useGoalStore = create<GoalState>()(
         });
       },
       exportSnapshot: () => {
-        const { profile, goals, boards, lastBoardId, wellness, finance } = get();
-        return { v: 3, profile, goals, boards, lastBoardId, wellness, finance };
+        const { profile, goals, boards, lastBoardId, wellness, finance, tasks, tasksUpdatedAt, bestMemorySeconds } = get();
+        return { v: 4, profile, goals, boards, lastBoardId, wellness, finance, tasks, tasksUpdatedAt, bestMemorySeconds };
       },
       importSnapshot: (data) => {
         if (!isSnapshot(data)) return false;
@@ -749,6 +870,9 @@ export const useGoalStore = create<GoalState>()(
           name: typeof pObj?.name === "string" ? pObj.name : "",
           aiApiKey: typeof pObj?.aiApiKey === "string" ? pObj.aiApiKey : undefined,
           aiProvider,
+          favoriteQuotes: Array.isArray(pObj?.favoriteQuotes)
+            ? pObj.favoriteQuotes.filter((quoteId): quoteId is string => typeof quoteId === "string")
+            : [],
         };
         set({
           hasInitialized: true,
@@ -759,6 +883,11 @@ export const useGoalStore = create<GoalState>()(
           lastBoardId: repaired.lastBoardId,
           wellness: data.wellness ?? EMPTY_WELLNESS,
           finance: data.finance ?? EMPTY_FINANCE,
+          tasks: isTaskArray((data as Partial<WaymarkSnapshot>).tasks) ? (data as Partial<WaymarkSnapshot>).tasks! : EMPTY_TASKS,
+          tasksUpdatedAt: (data as Partial<WaymarkSnapshot>).tasksUpdatedAt || new Date(0).toISOString(),
+          bestMemorySeconds: Number.isFinite((data as Partial<WaymarkSnapshot>).bestMemorySeconds)
+            ? (data as Partial<WaymarkSnapshot>).bestMemorySeconds!
+            : 0,
         });
         return true;
       },
@@ -784,6 +913,9 @@ export const useGoalStore = create<GoalState>()(
         lastBoardId: s.lastBoardId,
         wellness: s.wellness,
         finance: s.finance,
+        tasks: s.tasks,
+        tasksUpdatedAt: s.tasksUpdatedAt,
+        bestMemorySeconds: s.bestMemorySeconds,
       }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<GoalState>;
@@ -798,6 +930,12 @@ export const useGoalStore = create<GoalState>()(
           profile: p.profile ?? current.profile,
           wellness: p.wellness ?? current.wellness,
           finance: p.finance ?? current.finance,
+          tasks: isTaskArray(p.tasks) ? p.tasks : current.tasks,
+          tasksUpdatedAt: typeof p.tasksUpdatedAt === "string" ? p.tasksUpdatedAt : current.tasksUpdatedAt,
+          bestMemorySeconds:
+            typeof p.bestMemorySeconds === "number" && Number.isFinite(p.bestMemorySeconds)
+              ? p.bestMemorySeconds
+              : current.bestMemorySeconds,
           hydrateReady: true,
         };
       },

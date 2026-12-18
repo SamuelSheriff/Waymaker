@@ -10,10 +10,13 @@ Set a **purchase**, a **habit**, or a **project**. Log progress, break work into
 - Home “today” list for habits, reminders, and next project steps
 - Wellness check-ins for water, sleep, steps, intentions, mood, and journaling
 - Finance workspace for assets, liabilities, transactions, and net worth
+- Task list with due dates, Mark links, and in-app reminders
+- Daily original quotes with saved favorites, plus a local memory-match game
 - Supabase cloud sync with offline-first local storage (demo data is opt-in, not auto-seeded into new accounts)
-- Drawing board with pen, arrows, highlighter, eraser, and sticky notes
+- Drawing board with touch-friendly connections and a way to turn brainstorms into project Marks
 - Pulse view for streaks, check-ins, and progress by kind
-- Mobile reminders & system push notifications via Service Worker
+- Finance and wellness trend charts, alongside the 14-day Pulse chart
+- Browser notifications while Waymaker is open (closed-app delivery requires push infrastructure)
 - Installable as a standalone app (PWA)
 
 ## Run locally
@@ -40,6 +43,7 @@ VITE_SUPABASE_ANON_KEY=...
 ```
 
 Apply `supabase_schema.sql` to your Supabase project to create the expected tables/RLS policies.
+If you already applied an earlier version, rerun it to add the task-sync table and quote favorites column.
 
 ### A note on the template scaffolding
 

@@ -1,5 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { createFileRoute } from "@tanstack/react-router";
+import { format, subDays } from "date-fns";
+import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { BarChart3, Landmark, Plus, Trash2, TrendingDown, TrendingUp, WalletCards } from "lucide-react";
 import { toast } from "sonner";
 import { useGoalStore } from "@/lib/store";
@@ -33,6 +35,18 @@ function FinancePage() {
   const liabilityTotal = useMemo(() => finance.liabilities.reduce((sum, liability) => sum + liability.balance, 0), [finance.liabilities]);
   const netWorth = assetValueTotal - liabilityTotal;
   const symbol = finance.currency === "KES" ? "KSh " : "$";
+  const cashFlow = useMemo(() => Array.from({ length: 14 }, (_, index) => {
+    const date = subDays(new Date(), 13 - index);
+    const key = format(date, "yyyy-MM-dd");
+    const rows = finance.transactions.filter((transaction) => transaction.date === key);
+    return {
+      date: key,
+      label: format(date, "MMM d"),
+      income: rows.filter((transaction) => transaction.type === "in").reduce((sum, transaction) => sum + transaction.amount, 0),
+      expenses: rows.filter((transaction) => transaction.type === "out").reduce((sum, transaction) => sum + transaction.amount, 0),
+    };
+  }), [finance.transactions]);
+  const hasCashFlow = cashFlow.some((day) => day.income > 0 || day.expenses > 0);
 
   const addAsset = (event: FormEvent) => {
     event.preventDefault();
@@ -110,6 +124,28 @@ function FinancePage() {
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Liabilities</p>
           <p className="mt-2 font-display text-2xl tabular-nums">{fmt(liabilityTotal)}</p>
         </div>
+      </section>
+
+      <section className="rounded-xl border border-border bg-card p-4 shadow-card">
+        <div className="flex items-center gap-2"><BarChart3 className="size-4 text-sage" /><div><h2 className="text-sm font-medium">Cash flow</h2><p className="text-xs text-muted-foreground">Income and spending over the last 14 days.</p></div></div>
+        {hasCashFlow ? (
+          <div className="mt-4 h-56 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={cashFlow} margin={{ top: 8, right: 4, left: -18, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="finance-income" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="var(--color-sage)" stopOpacity={0.28} /><stop offset="95%" stopColor="var(--color-sage)" stopOpacity={0} /></linearGradient>
+                  <linearGradient id="finance-expenses" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#d08c78" stopOpacity={0.24} /><stop offset="95%" stopColor="#d08c78" stopOpacity={0} /></linearGradient>
+                </defs>
+                <CartesianGrid stroke="var(--color-border)" strokeDasharray="3 5" vertical={false} />
+                <XAxis dataKey="label" tick={{ fill: "var(--color-muted-foreground)", fontSize: 10 }} tickLine={false} axisLine={false} minTickGap={24} />
+                <YAxis tick={{ fill: "var(--color-muted-foreground)", fontSize: 10 }} tickLine={false} axisLine={false} tickFormatter={(value: number) => value.toLocaleString()} />
+                <Tooltip formatter={(value) => fmt(Number(value))} contentStyle={{ background: "var(--color-popover)", border: "1px solid var(--color-border)", borderRadius: 10, fontSize: 12 }} />
+                <Area type="monotone" dataKey="income" name="Income" stroke="var(--color-sage)" strokeWidth={2} fill="url(#finance-income)" />
+                <Area type="monotone" dataKey="expenses" name="Expenses" stroke="#d08c78" strokeWidth={2} fill="url(#finance-expenses)" />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        ) : <p className="mt-4 rounded-lg border border-dashed border-border py-8 text-center text-xs text-muted-foreground">Add a transaction to start seeing your cash-flow trend.</p>}
       </section>
 
       <section className="rounded-xl border border-border bg-card p-4 shadow-card">

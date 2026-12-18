@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { format } from "date-fns";
-import { Bell, Check, ChevronRight, Moon, PenLine, Shield, Sparkles, Sun, Sunrise, Zap } from "lucide-react";
+import { Bookmark, BookmarkCheck, Bell, Check, ChevronRight, Moon, PenLine, Shield, Sparkles, Sun, Sunrise, Zap } from "lucide-react";
 import { useGoalStore } from "@/lib/store";
 import { greetingFor, progressOf } from "@/lib/format";
 import { type HabitTimeOfDay } from "@/lib/types";
@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import type { Goal } from "@/lib/types";
+import { dailyQuote } from "@/lib/quotes";
 
 export const Route = createFileRoute("/")({ component: Home });
 
@@ -26,6 +27,10 @@ function Home() {
   const logProgress = useGoalStore((s) => s.logProgress);
   const toggleMilestone = useGoalStore((s) => s.toggleMilestone);
   const applyStreakShield = useGoalStore((s) => s.useStreakShield);
+  const tasks = useGoalStore((s) => s.tasks);
+  const toggleTask = useGoalStore((s) => s.toggleTask);
+  const favoriteQuotes = useGoalStore((s) => s.profile.favoriteQuotes ?? []);
+  const toggleFavoriteQuote = useGoalStore((s) => s.toggleFavoriteQuote);
   const [logGoal, setLogGoal] = useState<Goal | null>(null);
 
   const currentHour = new Date().getHours();
@@ -60,6 +65,11 @@ function Home() {
   });
 
   const momentum = useMemo(() => calculateMomentum(goals), [goals]);
+  const quote = dailyQuote();
+  const openTasks = useMemo(() => tasks
+    .filter((task) => !task.completedAt)
+    .sort((a, b) => a.dueAt && b.dueAt ? a.dueAt.localeCompare(b.dueAt) : a.dueAt ? -1 : b.dueAt ? 1 : a.createdAt.localeCompare(b.createdAt))
+    .slice(0, 3), [tasks]);
 
   const greet = greetingFor();
   const hello = name.trim() ? `${greet}, ${name.trim()}` : greet;
@@ -134,6 +144,37 @@ function Home() {
           </div>
         </div>
       )}
+
+      <section className="grid gap-3 sm:grid-cols-[1.15fr_.85fr]">
+        <article className="rounded-xl border border-sage/35 bg-secondary/25 p-4 shadow-card">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[10px] font-semibold tracking-[0.16em] text-sage uppercase">A thought for today</p>
+            <button type="button" onClick={() => toggleFavoriteQuote(quote.id)} aria-label={favoriteQuotes.includes(quote.id) ? "Remove daily quote from favorites" : "Save daily quote"} className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-sage">
+              {favoriteQuotes.includes(quote.id) ? <BookmarkCheck className="size-4" /> : <Bookmark className="size-4" />}
+            </button>
+          </div>
+          <blockquote className="mt-2 font-display text-lg leading-snug italic">“{quote.text}”</blockquote>
+          <Link to="/quotes" className="mt-3 inline-flex items-center gap-1 text-[11px] font-medium text-sage hover:underline">More daily words <ChevronRight className="size-3" /></Link>
+        </article>
+        <article className="rounded-xl border border-border bg-card p-4 shadow-card">
+          <div className="flex items-center justify-between gap-2">
+            <div><p className="text-[10px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">Next steps</p><p className="mt-1 text-sm font-medium">{openTasks.length ? `${openTasks.length} up next` : "Keep the path moving"}</p></div>
+            <Link to="/tasks" className="rounded-md p-2 text-muted-foreground hover:bg-secondary" aria-label="Open tasks"><ChevronRight className="size-4" /></Link>
+          </div>
+          {openTasks.length ? (
+            <ul className="mt-3 space-y-2">
+              {openTasks.map((task) => (
+                <li key={task.id} className="flex min-w-0 items-center gap-2 text-xs">
+                  <button type="button" onClick={() => toggleTask(task.id)} aria-label={`Complete ${task.title}`} className="flex size-6 shrink-0 items-center justify-center rounded-full border border-border hover:border-sage hover:text-sage"><Check className="size-3.5" /></button>
+                  <span className="min-w-0 flex-1 truncate">{task.title}</span>
+                  {task.dueAt ? <span className="shrink-0 text-[10px] text-muted-foreground">{format(new Date(task.dueAt), "MMM d")}</span> : null}
+                </li>
+              ))}
+            </ul>
+          ) : <p className="mt-3 text-xs leading-relaxed text-muted-foreground">Add a small action and give your next Mark a clear first step.</p>}
+          <Link to="/tasks" className="mt-3 inline-flex items-center gap-1 text-[11px] font-medium text-sage hover:underline">{openTasks.length ? "Open task list" : "Add a task"} <ChevronRight className="size-3" /></Link>
+        </article>
+      </section>
 
       {/* Today Section with Time-of-Day Contextual Grouping */}
       {todayHabits.length > 0 || dueToday.length > 0 || nextSteps.length > 0 ? (

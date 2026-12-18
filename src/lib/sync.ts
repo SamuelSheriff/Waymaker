@@ -12,11 +12,13 @@ import {
   syncWellnessToCloud,
   fetchFinanceFromCloud,
   syncFinanceToCloud,
+  fetchTasksFromCloud,
+  syncTasksToCloud,
   supabase,
   TABLES,
   ensureAuthSession,
 } from "./supabase";
-import type { Goal, Board } from "./types";
+import type { Goal, Board, TaskCollection } from "./types";
 
 let initialized = false;
 let initPromise: Promise<void> | null = null;
@@ -81,6 +83,10 @@ function mergeBoards(local: Board[], cloud: Board[]): Board[] {
   return Array.from(map.values());
 }
 
+function newerTaskCollection(local: TaskCollection, cloud: TaskCollection): TaskCollection {
+  return new Date(cloud.updatedAt).getTime() > new Date(local.updatedAt).getTime() ? cloud : local;
+}
+
 export async function resyncCloud(): Promise<void> {
   await teardownCloudSync();
   await initCloudSync();
@@ -119,12 +125,13 @@ export async function initCloudSync(): Promise<void> {
       const { userId, clientId, isAccountUser } = await ensureAuthSession();
 
     // 1. Initial pull from Supabase
-      const [cloudGoals, cloudBoards, cloudProfile, cloudWellness, cloudFinance] = await Promise.all([
+      const [cloudGoals, cloudBoards, cloudProfile, cloudWellness, cloudFinance, cloudTasks] = await Promise.all([
         fetchGoalsFromCloud(),
         fetchBoardsFromCloud(),
         fetchProfileFromCloud(),
         fetchWellnessFromCloud(),
         fetchFinanceFromCloud(),
+        fetchTasksFromCloud(),
       ]);
       if (cloudGoals === null || cloudBoards === null) {
         throw new Error("Cloud fetch failed");
@@ -159,16 +166,17 @@ export async function initCloudSync(): Promise<void> {
     }
 
     // Sync profile safely
-      if (cloudProfile && cloudProfile.name) {
+      if (cloudProfile) {
       useGoalStore.setState((s) => ({
         profile: {
           ...s.profile,
           name: cloudProfile.name,
           aiProvider: cloudProfile.aiProvider || s.profile.aiProvider,
+          favoriteQuotes: cloudProfile.favoriteQuotes || s.profile.favoriteQuotes || [],
           userId,
         },
       }));
-      } else if (state.profile.name) {
+      } else if (state.profile.name || state.profile.favoriteQuotes?.length) {
       await syncProfileToCloud({ ...state.profile, userId });
     }
 
@@ -194,6 +202,17 @@ export async function initCloudSync(): Promise<void> {
         }
       } else {
         await syncFinanceToCloud(state.finance);
+      }
+
+      const localTasks: TaskCollection = { items: state.tasks, updatedAt: state.tasksUpdatedAt };
+      if (cloudTasks) {
+        const mergedTasks = newerTaskCollection(localTasks, cloudTasks);
+        useGoalStore.setState({ tasks: mergedTasks.items, tasksUpdatedAt: mergedTasks.updatedAt });
+        if (!(await syncTasksToCloud(mergedTasks))) {
+          throw new Error("Could not sync tasks");
+        }
+      } else if (!(await syncTasksToCloud(localTasks))) {
+        throw new Error("Could not upload tasks");
       }
 
     // 2. Setup Real-time Subscription for multi-device sync scoped to clientId
@@ -269,6 +288,26 @@ export async function initCloudSync(): Promise<void> {
           if (freshFinance) useGoalStore.setState({ finance: freshFinance });
         },
       )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: TABLES.TASKS,
+          filter: realtimeFilter,
+        },
+        async () => {
+          if (isSyncing) return;
+          const freshTasks = await fetchTasksFromCloud();
+          if (freshTasks) {
+            useGoalStore.setState((s) => {
+              const local: TaskCollection = { items: s.tasks, updatedAt: s.tasksUpdatedAt };
+              const merged = newerTaskCollection(local, freshTasks);
+              return { tasks: merged.items, tasksUpdatedAt: merged.updatedAt };
+            });
+          }
+        },
+      )
       .subscribe();
 
     // 3. Listen to local Zustand store mutations and sync to cloud (batch debounced)
@@ -282,7 +321,9 @@ export async function initCloudSync(): Promise<void> {
         curr.boards === prev.boards &&
         curr.profile === prev.profile &&
         curr.wellness === prev.wellness &&
-        curr.finance === prev.finance
+        curr.finance === prev.finance &&
+        curr.tasks === prev.tasks &&
+        curr.tasksUpdatedAt === prev.tasksUpdatedAt
       ) {
         return;
       }
@@ -316,7 +357,8 @@ export async function initCloudSync(): Promise<void> {
           // Sync profile: only sync public fields, NEVER leak client API keys
           if (
             curr.profile.name !== prev.profile.name ||
-            curr.profile.aiProvider !== prev.profile.aiProvider
+            curr.profile.aiProvider !== prev.profile.aiProvider ||
+            curr.profile.favoriteQuotes !== prev.profile.favoriteQuotes
           ) {
             await syncProfileToCloud(curr.profile);
           }
@@ -326,6 +368,11 @@ export async function initCloudSync(): Promise<void> {
           }
           if (curr.finance !== prev.finance) {
             await syncFinanceToCloud(curr.finance);
+          }
+          if (curr.tasks !== prev.tasks || curr.tasksUpdatedAt !== prev.tasksUpdatedAt) {
+            if (!(await syncTasksToCloud({ items: curr.tasks, updatedAt: curr.tasksUpdatedAt }))) {
+              setCloudStatus("offline");
+            }
           }
         } finally {
           isSyncing = false;

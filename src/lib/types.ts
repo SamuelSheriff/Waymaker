@@ -32,6 +32,24 @@ export interface Reminder {
   message: string;
 }
 
+export interface Task {
+  id: string;
+  title: string;
+  note: string;
+  goalId: string | null;
+  dueAt: string | null;
+  remindAt: string | null;
+  reminderFiredAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TaskCollection {
+  items: Task[];
+  updatedAt: string;
+}
+
 export interface Goal {
   id: string;
   userId?: string;
@@ -129,6 +147,7 @@ export interface Profile {
   userId?: string;
   aiApiKey?: string;
   aiProvider?: "offline" | "gemini" | "openai" | "groq";
+  favoriteQuotes?: string[];
 }
 
 export interface WellnessIntention {
