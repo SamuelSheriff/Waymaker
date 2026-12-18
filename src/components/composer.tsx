@@ -891,11 +891,15 @@ export function SettingsSheet({
                   onClick={async () => {
                     const ok = await ensureNotifyPermission();
                     if (ok) {
-                      await sendNotification("Waymaker Test", {
+                      const sent = await sendNotification("Waymaker Test", {
                         body: "Quiet reminders are working properly!",
                         icon: "/icon-192.png",
                       });
-                      toast("Test notification sent!");
+                      toast(
+                        sent
+                          ? "Test notification sent!"
+                          : "Waymaker could not display a notification on this device.",
+                      );
                     } else {
                       toast("Notification permission was not granted.");
                     }

@@ -1,5 +1,5 @@
 // Service Worker for Waymark
-const CACHE_NAME = "waymark-v5";
+const CACHE_NAME = "waymark-v6";
 const STATIC_ASSETS = [
   "/favicon.svg",
   "/icon-192.png",
@@ -108,22 +108,50 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
+// Push payloads intentionally contain no private goal or task text.
+self.addEventListener("push", (event) => {
+  let payload = {};
+  try {
+    const parsed = event.data ? event.data.json() : {};
+    payload = parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    payload = { body: event.data?.text() };
+  }
+
+  const title =
+    typeof payload.title === "string" ? payload.title : "Waymaker reminder";
+  const body =
+    typeof payload.body === "string"
+      ? payload.body
+      : "You have a reminder due. Open Waymaker to view it.";
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      icon: "/icon-192.png",
+      badge: "/favicon.svg",
+      tag: typeof payload.tag === "string" ? payload.tag : "waymaker-reminder",
+      data: { url: "/" },
+    }),
+  );
+});
+
 // Notification click event: Focus or open app
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
 
   event.waitUntil(
-    self.clients
-      .matchAll({ type: "window", includeUncontrolled: true })
-      .then((clientList) => {
-        for (const client of clientList) {
-          if (client.url && "focus" in client) {
-            return client.focus();
-          }
-        }
-        if (self.clients.openWindow) {
-          return self.clients.openWindow("/");
-        }
-      }),
+    (async () => {
+      const target = new URL("/", self.location.origin);
+      const clientList = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      for (const client of clientList) {
+        if (new URL(client.url).origin !== self.location.origin) continue;
+        if ("navigate" in client) await client.navigate(target.href);
+        return client.focus();
+      }
+      return self.clients.openWindow(target.href);
+    })(),
   );
 });

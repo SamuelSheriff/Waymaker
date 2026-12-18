@@ -18,9 +18,9 @@ function minutesOf(hhmm: string): number {
 export async function sendNotification(
   title: string,
   options?: NotificationOptions,
-): Promise<void> {
-  if (typeof window === "undefined" || !("Notification" in window)) return;
-  if (Notification.permission !== "granted") return;
+): Promise<boolean> {
+  if (typeof window === "undefined" || !("Notification" in window)) return false;
+  if (Notification.permission !== "granted") return false;
 
   // 1. Mobile Chrome & iOS standalone PWA require service worker showNotification
   if ("serviceWorker" in navigator) {
@@ -28,7 +28,7 @@ export async function sendNotification(
       const reg = await navigator.serviceWorker.ready;
       if (reg && typeof reg.showNotification === "function") {
         await reg.showNotification(title, options);
-        return;
+        return true;
       }
     } catch {
       // Fallback to Notification constructor below
@@ -38,8 +38,9 @@ export async function sendNotification(
   // 2. Desktop browser fallback
   try {
     new Notification(title, options);
+    return true;
   } catch {
-    /* Ignored: thrown by mobile browsers that forbid window Notification constructor */
+    return false;
   }
 }
 
@@ -108,4 +109,3 @@ export function tickReminders(): void {
     toast(task.title, { description: body });
   }
 }
-

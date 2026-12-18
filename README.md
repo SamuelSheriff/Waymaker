@@ -17,7 +17,21 @@ Set a **purchase**, a **habit**, or a **project**. Log progress, break work into
 - Pulse view for streaks, check-ins, and progress by kind
 - Finance and wellness trend charts, alongside the 14-day Pulse chart
 - Browser notifications while Waymaker is open (closed-app delivery requires push infrastructure)
+- Account controls for display name, password, session revocation, notification testing, and privacy-conscious backup export
 - Installable as a standalone app (PWA)
+
+### Closed-app push reminders
+
+Closed-app reminders require additional hosted setup; browser-only reminders still work without it.
+
+1. Run `supabase/push_notifications.sql` once in the hosted Supabase SQL Editor. It is safe to rerun.
+2. Generate a VAPID key pair with `npx web-push generate-vapid-keys`. Keep the private key secret; never commit it.
+3. Set `VITE_WEB_PUSH_PUBLIC_KEY` to the public key in the app hosting environment.
+4. Deploy with `npx supabase functions deploy waymaker-send-reminders --project-ref <project-ref>`. Configure the Edge Function secrets `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (a `mailto:` contact), and a random `PUSH_CRON_SECRET` in the Supabase Dashboard. Supabase supplies its URL and service-role key to Edge Functions.
+5. Schedule a POST to the deployed function once per minute with `Authorization: Bearer <PUSH_CRON_SECRET>`. The function config disables JWT verification, so this secret must be strong and private.
+6. Sign in, open Account on each device, and enable push reminders. iPhone/iPad users must first install Waymaker to the Home Screen and allow notifications.
+
+Push notification text is generic to avoid exposing task or goal details on a locked screen. The settings page keeps push enablement separate from the local test notification.
 
 ## Run locally
 

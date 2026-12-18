@@ -30,16 +30,27 @@ export function registerServiceWorker(): void {
     return;
   }
 
-  window.addEventListener("load", () => {
-    navigator.serviceWorker
-      .register("/sw.js", { scope: "/" })
-      .then((registration) => {
-        if (import.meta.env.DEV) {
-          console.log("[PWA] ServiceWorker registered scope:", registration.scope);
-        }
-      })
-      .catch((error) => {
-        console.warn("[PWA] ServiceWorker registration failed:", error);
-      });
-  });
+  const register = () =>
+    navigator.serviceWorker.register("/sw.js", { scope: "/" }).then((registration) => {
+      if (import.meta.env.DEV) {
+        console.log("[PWA] ServiceWorker registered scope:", registration.scope);
+      }
+      return registration;
+    });
+
+  if (document.readyState === "complete") {
+    void register().catch((error) => {
+      console.warn("[PWA] ServiceWorker registration failed:", error);
+    });
+  } else {
+    window.addEventListener(
+      "load",
+      () => {
+        void register().catch((error) => {
+          console.warn("[PWA] ServiceWorker registration failed:", error);
+        });
+      },
+      { once: true },
+    );
+  }
 }

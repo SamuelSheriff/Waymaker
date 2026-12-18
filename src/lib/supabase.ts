@@ -340,13 +340,23 @@ export async function updateAccountPassword(newPassword: string): Promise<{ erro
   return { error: error ? error.message : null };
 }
 
-export async function signOutAccount(): Promise<void> {
+export async function signOutAccount(): Promise<{ error: string | null }> {
   try {
-    await supabase.auth.signOut();
-  } catch {
-    // ignore
-  } finally {
+    const { error } = await supabase.auth.signOut({ scope: "local" });
+    if (error) return { error: error.message };
     clearCachedAuthUser();
+    return { error: null };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Could not sign out." };
+  }
+}
+
+export async function signOutOtherSessions(): Promise<{ error: string | null }> {
+  try {
+    const { error } = await supabase.auth.signOut({ scope: "others" });
+    return { error: error ? error.message : null };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Could not sign out other devices." };
   }
 }
 
@@ -358,6 +368,7 @@ export const TABLES = {
   WELLNESS: "waymaker_wellness",
   FINANCE: "waymaker_finance",
   TASKS: "waymaker_tasks",
+  PUSH_SUBSCRIPTIONS: "waymaker_push_subscriptions",
 } as const;
 
 export async function fetchTasksFromCloud(): Promise<TaskCollection | null> {

@@ -1,0 +1,2 @@
+[functions.waymaker-send-reminders]
+verify_jwt = false

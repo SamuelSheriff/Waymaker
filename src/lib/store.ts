@@ -865,7 +865,18 @@ export const useGoalStore = create<GoalState>()(
       },
       exportSnapshot: () => {
         const { profile, goals, boards, lastBoardId, wellness, finance, tasks, tasksUpdatedAt, bestMemorySeconds } = get();
-        return { v: 4, profile, goals, boards, lastBoardId, wellness, finance, tasks, tasksUpdatedAt, bestMemorySeconds };
+        return {
+          v: 4,
+          profile: { ...profile, aiApiKey: undefined },
+          goals,
+          boards,
+          lastBoardId,
+          wellness,
+          finance,
+          tasks,
+          tasksUpdatedAt,
+          bestMemorySeconds,
+        };
       },
       importSnapshot: (data) => {
         if (!isSnapshot(data)) return false;
